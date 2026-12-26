@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+CARD=""
+if [[ -d /sys/class/backlight ]]; then
+	CARD=$(ls /sys/class/backlight 2>/dev/null | head -n 1)
+fi
+
+get_percent() {
+	if [[ -z "${CARD}" ]]; then
+		echo "0%"
+		return
+	fi
+
+	if command -v brightnessctl >/dev/null 2>&1; then
+		local cur max
+		cur=$(brightnessctl -d "${CARD}" get 2>/dev/null) || cur=""
+		max=$(brightnessctl -d "${CARD}" max 2>/dev/null) || max=""
+		if [[ "${cur}" =~ ^[0-9]+$ && "${max}" =~ ^[0-9]+$ && "${max}" -gt 0 ]]; then
+			echo "$((cur * 100 / max))%"
+			return
+		fi
+	fi
+
+	local cur max
+	cur=$(cat "/sys/class/backlight/${CARD}/brightness" 2>/dev/null) || cur=""
+	max=$(cat "/sys/class/backlight/${CARD}/max_brightness" 2>/dev/null) || max=""
+	if [[ "${cur}" =~ ^[0-9]+$ && "${max}" =~ ^[0-9]+$ && "${max}" -gt 0 ]]; then
+		echo "$((cur * 100 / max))%"
+	else
+		echo "0%"
+	fi
+}
+
+get_icon() {
+	local current="${1%%%}"
+	if (( current <= 20 )); then
+		echo "/usr/share/icons/dunst/brightness-20.png"
+	elif (( current <= 40 )); then
+		echo "/usr/share/icons/dunst/brightness-40.png"
+	elif (( current <= 60 )); then
+		echo "/usr/share/icons/dunst/brightness-60.png"
+	elif (( current <= 80 )); then
+		echo "/usr/share/icons/dunst/brightness-80.png"
+	else
+		echo "/usr/share/icons/dunst/brightness-100.png"
+	fi
+}
+
+notify() {
+	local value icon
+	value=$(get_percent)
+	icon=$(get_icon "${value}")
+	if command -v dunstify >/dev/null 2>&1; then
+		dunstify -u low --replace=69 -i "${icon}" "Brightness : ${value}" >/dev/null 2>&1 || true
+	fi
+}
+
+change_brightness() {
+	local direction="$1"
+	if [[ -z "${CARD}" ]]; then
+		notify
+		return
+	fi
+
+	if command -v brightnessctl >/dev/null 2>&1; then
+		brightnessctl -q -d "${CARD}" set "${direction}" >/dev/null 2>&1 || true
+	else
+		local cur max step
+		cur=$(cat "/sys/class/backlight/${CARD}/brightness" 2>/dev/null) || cur=0
+		max=$(cat "/sys/class/backlight/${CARD}/max_brightness" 2>/dev/null) || max=100
+		step=$((max / 20))
+		(( step < 1 )) && step=1
+		if [[ "${direction}" == "5%+" ]]; then
+			cur=$((cur + step))
+		else
+			cur=$((cur - step))
+		fi
+		(( cur > max )) && cur=${max}
+		(( cur < 0 )) && cur=0
+		echo "${cur}" > "/sys/class/backlight/${CARD}/brightness" 2>/dev/null || true
+	fi
+	notify
+}
+
+case "$1" in
+	--inc) change_brightness "5%+" ;;
+	--dec) change_brightness "5%-" ;;
+	--get|"") get_percent ;;
+	*) get_percent ;;
+esac

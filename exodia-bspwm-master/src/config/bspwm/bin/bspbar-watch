@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  Exodia OS - monitor topology     #
+#  watcher for BSPWM / Polybar      #
+#                                   #
+#####################################
+
+# Keeps Polybar and the wallpaper in sync when a monitor is plugged/unplugged.
+# One watcher per X display; reloading bspwmrc replaces the previous instance.
+
+DIR="$HOME/.config/bspwm"
+DISPLAY_KEY=$(printf '%s' "${DISPLAY:-:0}" | tr -c 'A-Za-z0-9_.-' '_')
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+PID_FILE="${RUNTIME_DIR}/exodia-monitor-watch-${DISPLAY_KEY}.pid"
+STATE_FILE="${RUNTIME_DIR}/exodia-monitor-state-${DISPLAY_KEY}"
+
+conf_get() {
+	sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "${DIR}/exodia.conf" 2>/dev/null | head -n1 | sed 's/[[:space:]]*$//'
+}
+
+command -v xrandr >/dev/null 2>&1 || exit 0
+
+# Replace every older watcher on this same display, even if the PID file was
+# lost during rapid reloads.
+replace_old_watchers() {
+	local current="${DISPLAY:-:0}"
+	local -a old_pids=() argv=() envp=()
+	local old_pid pid d comm dpy e
+
+	if [[ -r "${PID_FILE}" ]]; then
+		old_pid=$(cat "${PID_FILE}" 2>/dev/null || true)
+		[[ -n "${old_pid}" && "${old_pid}" != "$$" ]] && old_pids+=("${old_pid}")
+	fi
+
+	for d in /proc/[0-9]*; do
+		pid=${d#/proc/}
+		[[ "${pid}" == "$$" ]] && continue
+		IFS= read -r comm < "${d}/comm" 2>/dev/null || continue
+		[[ "${comm}" == "bash" ]] || continue
+		mapfile -d '' -t argv < "${d}/cmdline" 2>/dev/null || continue
+		(( ${#argv[@]} >= 2 )) || continue
+		[[ "${argv[1]}" == "${DIR}/bin/bspbar-watch" ]] || continue
+		dpy=""
+		mapfile -d '' -t envp < "${d}/environ" 2>/dev/null || continue
+		for e in "${envp[@]}"; do
+			if [[ "${e}" == DISPLAY=* ]]; then
+				dpy="${e#DISPLAY=}"
+				break
+			fi
+		done
+		[[ "${dpy}" == "${current}" ]] && old_pids+=("${pid}")
+	done
+
+	(( ${#old_pids[@]} )) || return 0
+	for pid in "${old_pids[@]}"; do
+		kill "${pid}" 2>/dev/null || true
+	done
+	for _ in {1..5}; do
+		local alive=0
+		for pid in "${old_pids[@]}"; do
+			kill -0 "${pid}" 2>/dev/null && alive=1
+		done
+		(( alive )) || break
+		sleep 0.1
+	done
+	for pid in "${old_pids[@]}"; do
+		kill -0 "${pid}" 2>/dev/null && kill -9 "${pid}" 2>/dev/null || true
+	done
+}
+
+replace_old_watchers
+printf '%s\n' "$$" > "${PID_FILE}"
+
+cleanup() {
+	if [[ "$(cat "${PID_FILE}" 2>/dev/null || true)" == "$$" ]]; then
+		rm -f "${PID_FILE}" "${STATE_FILE}" 2>/dev/null || true
+	fi
+}
+trap cleanup EXIT
+trap 'exit 0' INT TERM HUP
+
+snapshot() {
+	xrandr --listmonitors 2>/dev/null
+}
+
+ensure_workspaces() {
+	command -v bspc >/dev/null 2>&1 || return 0
+	local -a existing
+	local mon name base idx
+	mapfile -t existing < <(bspc query -M --names 2>/dev/null)
+	base=$(bspc query -D --names 2>/dev/null | wc -l)
+	idx=1
+	for mon in "${existing[@]}"; do
+		[[ -n "${mon}" ]] || continue
+		if [[ -z "$(bspc query -D -m "${mon}" --names 2>/dev/null)" ]]; then
+			name=$((base + idx))
+			bspc monitor "${mon}" -a "${name}" 2>/dev/null || true
+			idx=$((idx + 1))
+		fi
+	done
+}
+
+refresh_wallpaper() {
+	local bg
+	bg=$(conf_get background)
+	bg=${bg:-/usr/share/backgrounds/wolf.jpeg}
+	case "${bg}" in
+		"~/"*) bg="${HOME}/${bg#\~/}" ;;
+	esac
+	if [[ -r "${bg}" ]] && command -v feh >/dev/null 2>&1; then
+		feh --no-fehbg --bg-fill "${bg}" >/dev/null 2>&1 || true
+	fi
+}
+
+LAST=$(snapshot)
+printf '%s\n' "${LAST}" > "${STATE_FILE}"
+
+while true; do
+	sleep 2 &
+	SLEEP_PID=$!
+	wait "${SLEEP_PID}" 2>/dev/null || true
+
+	CURRENT=$(snapshot)
+	if [[ "${CURRENT}" == "${LAST}" ]]; then
+		continue
+	fi
+	# Let RandR/BSPWM finish reacting before restarting bars.
+	sleep 0.6
+	CURRENT=$(snapshot)
+	LAST="${CURRENT}"
+	printf '%s\n' "${CURRENT}" > "${STATE_FILE}"
+
+	ensure_workspaces
+
+	if [[ -r "${DIR}/bin/bspbar" ]]; then
+		bash "${DIR}/bin/bspbar" >/dev/null 2>&1 || true
+	fi
+	refresh_wallpaper
+done

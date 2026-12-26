@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+# Song-change notification with album art (mpd + dunst)
+music_library="@MUSIC_DIR@"
+cover_path="$HOME/.ncmpcpp/scripts/cover.jpg"
+tmp_cover="/tmp/mpd_cover.jpg"
+
+command -v mpc >/dev/null 2>&1 || exit 0
+current="$(mpc current 2>/dev/null)" || exit 0
+[[ -n "$current" ]] || exit 0
+
+find_cover() {
+    local file album album_dir found
+    file="$(mpc --format %file% current 2>/dev/null)"
+    [[ -n "$file" ]] || return 0
+    [[ -r "$music_library/$file" ]] || return 0
+
+    if command -v ffmpeg >/dev/null 2>&1; then
+        if ffmpeg -loglevel error -y -i "$music_library/$file" -an -vcodec copy "$tmp_cover" >/dev/null 2>&1 \
+            && [[ -s "$tmp_cover" ]]; then
+            cover_path="$tmp_cover"
+            return 0
+        fi
+    fi
+
+    if command -v metaflac >/dev/null 2>&1 && [[ "$file" == *.flac ]]; then
+        if metaflac --export-picture-to="$tmp_cover" "$music_library/$file" >/dev/null 2>&1 \
+            && [[ -s "$tmp_cover" ]]; then
+            cover_path="$tmp_cover"
+            return 0
+        fi
+    fi
+
+    album="$(mpc --format %album% current 2>/dev/null)"
+    album_dir="$music_library/$(dirname "$file")"
+    if [[ -d "$album_dir" ]]; then
+        found="$(find "$album_dir" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.bmp' \) 2>/dev/null | grep -iE 'cover|folder|artwork|front' | head -n1 || true)"
+        [[ -n "$found" ]] && cover_path="$found"
+    fi
+}
+
+find_cover
+
+if command -v dunstify >/dev/null 2>&1; then
+    if [[ -r "$cover_path" ]]; then
+        dunstify -u low --replace=69 -i "$cover_path" "$current" >/dev/null 2>&1 || true
+    else
+        dunstify -u low --replace=69 "$current" >/dev/null 2>&1 || true
+    fi
+fi

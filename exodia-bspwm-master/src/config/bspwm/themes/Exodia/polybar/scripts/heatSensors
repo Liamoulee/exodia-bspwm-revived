@@ -1,0 +1,59 @@
+#!/bin/sh
+# CPU temperature module for polybar (supports coretemp/k10temp/fam15h_power) #
+temp_file=""
+cpu_temp="C"
+deg=""
+
+for temp_dir in /sys/class/hwmon/*; do
+	[ -r "${temp_dir}/name" ] || continue
+	name=$(cat "${temp_dir}/name" 2>/dev/null)
+	case "$name" in
+		coretemp|k10temp|fam15h_power|zenpower|cpu_thermal)
+			for candidate in "${temp_dir}"/temp*_input; do
+				if [ -r "$candidate" ]; then
+					temp_file="$candidate"
+					break
+				fi
+			done
+			[ -n "$temp_file" ] && break
+			;;
+	esac
+done
+
+if [ -z "$temp_file" ]; then
+	for candidate in /sys/class/thermal/thermal_zone*/temp; do
+		if [ -r "$candidate" ]; then
+			temp_file="$candidate"
+			break
+		fi
+	done
+fi
+
+if [ -z "$temp_file" ]; then
+	printf '%%{T3} --°C '
+	exit 0
+fi
+
+raw=$(cat "$temp_file" 2>/dev/null)
+case "$raw" in
+	''|*[!0-9-]*) printf '%%{T3} --°C '; exit 0 ;;
+esac
+
+if [ "$raw" -gt 1000 ]; then
+	deg=$((raw / 1000))
+else
+	deg=$raw
+fi
+
+if [ "$deg" -le 40 ]; then
+	icon=""
+elif [ "$deg" -le 60 ]; then
+	icon=""
+elif [ "$deg" -le 85 ]; then
+	icon=""
+else
+	printf '%%{T3}%%{F#FF0008}  %s°C ' "$deg"
+	exit 0
+fi
+
+printf '%%{T3} %s %s°C ' "$icon" "$deg"

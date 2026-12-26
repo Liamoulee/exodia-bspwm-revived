@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+# Capture a color with gpick, copy its hex code, and show a preview notification #
+if ! command -v gpick >/dev/null 2>&1; then
+	echo "gpick is not installed" >&2
+	exit 1
+fi
+
+colorPicker=$(gpick -pso --no-newline 2>/dev/null) || exit 0
+[[ -n "${colorPicker}" ]] || exit 0
+
+image="/tmp/${colorPicker}.png"
+if command -v xclip >/dev/null 2>&1; then
+	printf '%s' "${colorPicker}" | xclip -selection clipboard
+fi
+if command -v convert >/dev/null 2>&1; then
+	convert -size 48x48 "xc:${colorPicker}" "${image}" >/dev/null 2>&1 || true
+fi
+
+if command -v dunstify >/dev/null 2>&1; then
+	icon="${image}"
+	[[ -r "${icon}" ]] || icon="/usr/share/icons/dunst/dropper.png"
+	dunstify -u low --replace=69 -i "${icon}" "${colorPicker}, copied to clipboard." >/dev/null 2>&1 || true
+fi

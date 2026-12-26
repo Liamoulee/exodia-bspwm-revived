@@ -1,0 +1,267 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS        #
+#                                   #
+#####################################
+
+# Environment path #
+export PATH="$HOME/.config/bspwm/bin:$HOME/.local/bin:/usr/local/bin:$PATH:$HOME/.config/bspwm/rofi/bin"
+
+# bspwm config directory #
+BSPWM_DIR="$HOME/.config/bspwm"
+CONF_FILE="${BSPWM_DIR}/exodia.conf"
+EXODIA_ASSISTANT_CONFIG_DIR="$HOME/.config/exodia-assistant"
+XRES="$HOME/.Xresources.d"
+
+# Read a `key = value` setting from exodia.conf (last value wins, trimmed) #
+conf_get() {
+	sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "${CONF_FILE}" 2>/dev/null | head -n1 | sed 's/[[:space:]]*$//'
+}
+
+##  -------------------------------------- Session Environment --------------------------------------  ##
+
+# Keep bspwm-specific environment changes inside this X11 session #
+export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-BSPWM}"
+export XDG_SESSION_TYPE=x11
+export _JAVA_AWT_WM_NONREPARENTING=1
+
+# Cursor + GTK theme for this session only (global KDE/GTK files are not touched here) #
+CURSOR_THEME=$(conf_get cursor)
+CURSOR_THEME=${CURSOR_THEME:-Rage-Purple-Cursor}
+if [[ -d "/usr/share/icons/${CURSOR_THEME}" || -d "${HOME}/.icons/${CURSOR_THEME}" || -d "${HOME}/.local/share/icons/${CURSOR_THEME}" ]]; then
+	export XCURSOR_THEME="${CURSOR_THEME}"
+	export XCURSOR_SIZE=24
+fi
+
+GTK_THEME_NAME=$(conf_get theme)
+GTK_THEME_NAME=${GTK_THEME_NAME:-Tokyonight-Dark-B}
+if [[ -d "/usr/share/themes/${GTK_THEME_NAME}" || -d "${HOME}/.themes/${GTK_THEME_NAME}" ]]; then
+	export GTK_THEME="${GTK_THEME_NAME}"
+fi
+
+##  -------------------------------------- Keyboard Layouts --------------------------------------  ##
+
+KEYBOARD_LAYOUTS=$(conf_get keyboard-layouts)
+KEYBOARD_LAYOUTS=${KEYBOARD_LAYOUTS:-fr,us}
+if command -v setxkbmap >/dev/null 2>&1; then
+	setxkbmap -layout "${KEYBOARD_LAYOUTS}" -option 'grp:alt_shift_toggle' 2>/dev/null \
+		|| setxkbmap -layout "${KEYBOARD_LAYOUTS}" 2>/dev/null || true
+fi
+
+##  -------------------------------------- Colors From Theme --------------------------------------  ##
+
+COLOR_SCHEME=$(conf_get color-scheme)
+COLOR_SCHEME=${COLOR_SCHEME:-Exodia}
+mkdir -p "${XRES}"
+COLOR_FILE="${BSPWM_DIR}/themes/${COLOR_SCHEME}/colorScheme"
+if [[ -r "${COLOR_FILE}" ]]; then
+	cp -f "${COLOR_FILE}" "${XRES}/colors"
+	if command -v xrdb >/dev/null 2>&1; then
+		if [[ -r "${HOME}/.Xresources" ]]; then
+			(cd "${HOME}" && xrdb -merge "${HOME}/.Xresources") 2>/dev/null || true
+		else
+			xrdb -merge "${XRES}/colors" 2>/dev/null || true
+		fi
+	fi
+fi
+
+##  -------------------------------------- Java / WM Workarounds --------------------------------------  ##
+
+# To support other applications that don't work on WMs #
+if command -v wmname >/dev/null 2>&1; then
+	wmname LG3D >/dev/null 2>&1 || true
+fi
+
+##  -------------------------------------- Workspaces --------------------------------------  ##
+
+workspaces() {
+	local name=1
+	local monitor
+	local -a monitors
+	mapfile -t monitors < <(bspc query -M --names 2>/dev/null)
+	for monitor in "${monitors[@]}"; do
+		[[ -n "${monitor}" ]] || continue
+		bspc monitor "${monitor}" -n "${name}" -d '' '' '' '' '' '' '' '' 2>/dev/null || true
+		name=$((name + 1))
+	done
+}
+workspaces
+
+##  -------------------------------------- BSPWM Configuration --------------------------------------  ##
+
+# Follow RandR hotplug events cleanly (second screen plugged/unplugged) #
+bspc config remove_unplugged_monitors true 2>/dev/null || true
+bspc config remove_disabled_monitors true 2>/dev/null || true
+bspc config merge_overlapping_monitors true 2>/dev/null || true
+
+# Load bspwm settings (borders, gaps, colors, ...) #
+if command -v bspconfig >/dev/null 2>&1; then
+	bspconfig >/dev/null 2>&1 || true
+fi
+
+# Manage all the unmanaged windows remaining from a previous session #
+bspc wm --adopt-orphans 2>/dev/null || true
+
+# Window rules #
+if command -v bsprules >/dev/null 2>&1; then
+	bsprules >/dev/null 2>&1 || true
+fi
+
+##  -------------------------------------- Monitor Layout --------------------------------------  ##
+
+NUM_OF_MONITORS=$(xrandr --listmonitors 2>/dev/null | grep -c '^ ')
+if [[ "${NUM_OF_MONITORS:-0}" -ge 1 ]]; then
+	MONITORS_LAYOUTS=$(conf_get monitors-layouts)
+	if [[ -z "${MONITORS_LAYOUTS}" ]]; then
+		if command -v bspmonitors >/dev/null 2>&1; then
+			bspmonitors >/dev/null 2>&1 || true
+		fi
+	elif [[ -f "${MONITORS_LAYOUTS}" ]]; then
+		bash "${MONITORS_LAYOUTS}" >/dev/null 2>&1 || true
+	fi
+fi
+
+##  -------------------------------------- Session Daemons --------------------------------------  ##
+
+# Stop stale session helpers from a previous bspwm run on THIS display only #
+proc_display() {
+	[[ -r "/proc/$1/environ" ]] || return 0
+	tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null | sed -n 's/^DISPLAY=//p' | head -n1
+}
+stop_display_proc() {
+	local proc="$1" pid dpy current="${DISPLAY:-:0}"
+	for pid in $(pgrep -u "${UID}" -x "${proc}" 2>/dev/null); do
+		[[ "${pid}" == "$$" ]] && continue
+		dpy=$(proc_display "${pid}")
+		if [[ -z "${dpy}" || "${dpy}" == "${current}" ]]; then
+			kill "${pid}" 2>/dev/null || true
+		fi
+	done
+}
+for proc in sxhkd dunst picom polybar; do
+	stop_display_proc "${proc}"
+done
+for pid in $(pgrep -u "${UID}" -f '/bin/[b]spfloat([[:space:]]|$)' 2>/dev/null); do
+	dpy=$(proc_display "${pid}")
+	if [[ -z "${dpy}" || "${dpy}" == "${DISPLAY:-:0}" ]]; then
+		kill "${pid}" 2>/dev/null || true
+	fi
+done
+
+# xsettingsd is also used by Plasma, so only replace the instance started by this session #
+XSET_PID_FILE="${XDG_RUNTIME_DIR:-/tmp}/exodia-bspwm-xsettingsd-${DISPLAY//:/}.pid"
+if [[ -r "${XSET_PID_FILE}" ]]; then
+	OLD_XSET_PID=$(cat "${XSET_PID_FILE}" 2>/dev/null || true)
+	if [[ -n "${OLD_XSET_PID}" ]] && kill -0 "${OLD_XSET_PID}" 2>/dev/null; then
+		kill "${OLD_XSET_PID}" 2>/dev/null || true
+	fi
+fi
+
+# Launch xsettingsd daemon (GTK theme, icons, cursor for this X11 session) #
+if command -v xsettingsd >/dev/null 2>&1 && [[ -r "${BSPWM_DIR}/xsettingsd" ]]; then
+	xsettingsd -c "${BSPWM_DIR}/xsettingsd" >/dev/null 2>&1 &
+	echo $! > "${XSET_PID_FILE}"
+fi
+
+# Polkit authentication agent (polkit-gnome, or xfce-polkit if installed) #
+POLKIT_AGENT=""
+for candidate in \
+	/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 \
+	/usr/libexec/polkit-gnome-authentication-agent-1 \
+	/usr/lib/xfce-polkit/xfce-polkit; do
+	if [[ -x "${candidate}" ]]; then
+		POLKIT_AGENT="${candidate}"
+		break
+	fi
+done
+if [[ -n "${POLKIT_AGENT}" ]] && ! pgrep -u "${UID}" -f "$(basename "${POLKIT_AGENT}")" >/dev/null 2>&1; then
+	"${POLKIT_AGENT}" >/dev/null 2>&1 &
+fi
+
+# Launch keybindings daemon #
+KEYBINDING=$(conf_get keybinding)
+KEYBINDING=${KEYBINDING:-sxhkdrc}
+if command -v sxhkd >/dev/null 2>&1; then
+	if [[ -r "${BSPWM_DIR}/keybinding/${KEYBINDING}" ]]; then
+		sxhkd -c "${BSPWM_DIR}/keybinding/${KEYBINDING}" >/dev/null 2>&1 &
+	elif [[ -r "${BSPWM_DIR}/keybinding/sxhkdrc" ]]; then
+		sxhkd -c "${BSPWM_DIR}/keybinding/sxhkdrc" >/dev/null 2>&1 &
+	fi
+fi
+
+# NOTE: ksuperkey is obsolete and not installed; the launcher is available via alt+F1,
+#       the bar menu button, or right-click jgmenu.
+
+# Enable power manager once per user session (not restarted by theme reloads) #
+if [[ "${EXODIA_DISABLE_POWER_MANAGER:-0}" != "1" ]] \
+	&& command -v xfce4-power-manager >/dev/null 2>&1 \
+	&& ! pgrep -u "${UID}" -x xfce4-power-manager >/dev/null 2>&1; then
+	xfce4-power-manager >/dev/null 2>&1 &
+fi
+
+# Fix cursor #
+xsetroot -cursor_name left_ptr 2>/dev/null || true
+
+# Restore wallpaper #
+BACKGROUND=$(conf_get background)
+BACKGROUND=${BACKGROUND:-/usr/share/backgrounds/wolf.jpeg}
+case "${BACKGROUND}" in
+	"~/"*) BACKGROUND="${HOME}/${BACKGROUND#\~/}" ;;
+esac
+if [[ -r "${BACKGROUND}" ]] && command -v feh >/dev/null 2>&1; then
+	feh --no-fehbg --bg-fill "${BACKGROUND}" >/dev/null 2>&1 || true
+fi
+
+# Enable num lock #
+if command -v numlockx >/dev/null 2>&1; then
+	numlockx on >/dev/null 2>&1 &
+fi
+
+# Generate terminal colors (kitty + starship) for the active theme #
+if [[ -x "${BSPWM_DIR}/bin/bspterm-theme" ]]; then
+	"${BSPWM_DIR}/bin/bspterm-theme" >/dev/null 2>&1 || true
+fi
+
+# Start mpd (if configured) #
+if command -v mpd >/dev/null 2>&1 && [[ -r "${HOME}/.config/mpd/mpd.conf" ]]; then
+	mkdir -p "${HOME}/.config/mpd/playlists" "${HOME}/.local/share/mpd"
+	if ! pgrep -u "${UID}" -x mpd >/dev/null 2>&1; then
+		/usr/bin/mpd "${HOME}/.config/mpd/mpd.conf" >/dev/null 2>&1 || true
+		sleep 0.2
+	fi
+fi
+
+# Start bspwm helper scripts #
+if command -v bspcolors >/dev/null 2>&1; then
+	bspcolors >/dev/null 2>&1 || true
+fi
+if command -v bspcomp >/dev/null 2>&1; then
+	bspcomp >/dev/null 2>&1 &
+fi
+if command -v bspbar >/dev/null 2>&1; then
+	bspbar >/dev/null 2>&1 &
+fi
+if [[ -x "${BSPWM_DIR}/bin/bspbar-watch" ]]; then
+	"${BSPWM_DIR}/bin/bspbar-watch" >/dev/null 2>&1 &
+fi
+if command -v bspdunst >/dev/null 2>&1; then
+	bspdunst >/dev/null 2>&1 &
+fi
+if command -v bspfloat >/dev/null 2>&1; then
+	bspfloat >/dev/null 2>&1 &
+fi
+
+##  -------------------------------------- Optional Exodia Assistant --------------------------------------  ##
+
+# Disabled by default (exodia-assistant-auto-start = false) and guarded if not installed #
+AUTO_START=$(conf_get exodia-assistant-auto-start)
+if [[ "${AUTO_START}" == "true" ]] && command -v exodia-welcome >/dev/null 2>&1; then
+	exodia-welcome >/dev/null 2>&1 &
+fi
+
+##  ------------------------------------- END --------------------------------------------------  ##

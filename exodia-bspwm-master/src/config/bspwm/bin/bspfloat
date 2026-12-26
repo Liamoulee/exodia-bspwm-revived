@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+# All windows are floating on desktop 8 #
+BSPWM_DIR="$HOME/.config/bspwm"
+FLOATING_DESKTOP=$(sed -n 's/^[[:space:]]*floating-desktop[[:space:]]*=[[:space:]]*//p' \
+	"${BSPWM_DIR}/exodia.conf" 2>/dev/null | head -n1 | tr -d '[:space:]')
+FLOATING_DESKTOP=${FLOATING_DESKTOP:-8}
+
+command -v bspc >/dev/null 2>&1 || exit 0
+FLOATING_DESKTOP_ID=$(bspc query -D -d "^${FLOATING_DESKTOP}" 2>/dev/null) || exit 0
+[[ -n "${FLOATING_DESKTOP_ID}" ]] || exit 0
+
+bspc subscribe node_add | while read -r _event _monitor desk_id wid _rest; do
+	[[ "${desk_id}" == "${FLOATING_DESKTOP_ID}" ]] || continue
+	bspc node "${wid}" -t floating >/dev/null 2>&1 || true
+done

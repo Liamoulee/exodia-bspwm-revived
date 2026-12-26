@@ -1,0 +1,134 @@
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+;; _-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_
+
+[module/volume]
+type = internal/pulseaudio
+
+; Sink to be used, if it exists (find using `pacmd list-sinks`, name field)
+; If not, uses default sink
+sink = alsa_output.pci-0000_12_00.3.analog-stereo
+
+; Use PA_VOLUME_UI_MAX (~153%) if true, or PA_VOLUME_NORM (100%) if false
+; Default: true
+use-ui-max = false
+
+; Interval for volume increase/decrease (in percent points)
+; Default: 5
+interval = 5
+
+; Available tags:
+;   <label-volume> (default)
+;   <ramp-volume>
+;   <bar-volume>
+format-volume = <ramp-volume> <label-volume>
+format-volume-foreground = ${color.GREEN}
+
+; Available tags:
+;   <label-muted> (default)
+;   <ramp-volume>
+;   <bar-volume>
+format-muted = <label-muted>
+format-muted-prefix = 
+format-muted-prefix-font = 2
+
+; Available tokens:
+;   %percentage% (default)
+label-volume = %percentage%%
+
+; Available tokens:
+;   %percentage% (default)
+label-muted = " Mute"
+label-muted-foreground = ${color.FGA}
+
+; Only applies if <bar-volume> is used
+bar-volume-width = 10
+bar-volume-gradient = false
+
+bar-volume-indicator = 雷
+bar-volume-indicator-font = 2
+bar-volume-indicator-foreground = ${color.BLUE}
+
+bar-volume-fill = 絛
+bar-volume-fill-font = 3
+bar-volume-foreground-0 = ${color.BLUE}
+bar-volume-foreground-1 = ${color.BLUE}
+bar-volume-foreground-2 = ${color.BLUE}
+bar-volume-foreground-3 = ${color.BLUE}
+bar-volume-foreground-4 = ${color.BLUE}
+
+bar-volume-empty = 絛
+bar-volume-empty-font = 3
+bar-volume-empty-foreground = ${color.BGL}
+
+; Only applies if <ramp-volume> is used
+ramp-volume-0 = 
+ramp-volume-1 = 
+ramp-volume-2 = 
+ramp-volume-3 = 
+ramp-volume-4 = 
+ramp-volume-5 = 
+ramp-volume-6 = 
+ramp-volume-7 = 
+ramp-volume-8 = 
+ramp-volume-9 = 
+ramp-volume-font = 2
+; ramp-volume-foreground = ${color.BLUE}
+
+click-right = pavucontrol
+
+;; _-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_
+
+[module/mpd]
+type = custom/script
+exec = ~/.config/bspwm/bin/media 'render' '--mode' 'controls' '--prev-glyph' '玲' '--play-glyph' '' '--pause-glyph' '' '--next-glyph' '怜' '--prev-font' '1' '--toggle-font' '2' '--next-font' '1' '--prev-color' '#56b6c2' '--play-color' '#e780ff' '--pause-color' '#e06c75' '--next-color' '#56b6c2'
+tail = true
+format = <label>
+label = %output%
+format-background = ${color.BGL}
+click-left = ~/.config/bspwm/bin/media toggle
+click-right = ~/.config/bspwm/bin/media next
+scroll-up = ~/.config/bspwm/bin/media prev
+scroll-down = ~/.config/bspwm/bin/media next
+[module/song]
+type = custom/script
+exec = ~/.config/bspwm/bin/media 'render' '--mode' 'scroll' '--width' '22'
+tail = true
+format = <label>
+label = %output%
+click-left = ~/.config/bspwm/bin/media toggle
+click-right = ~/.config/bspwm/bin/media next
+scroll-up = ~/.config/bspwm/bin/media prev
+scroll-down = ~/.config/bspwm/bin/media next
+[module/info-cava]
+type = custom/script
+exec =  ~/.config/bspwm/themes/MoonLight/polybar/scripts/cava -c average -f 60
+
+format = <label>
+label = %output%
+format-foreground = ${color.GREEN}
+format-background = ${color.BGL}
+tail = true
+
+;; _-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_
+
+[module/mic-control]
+
+type = custom/script
+exec = ~/.config/bspwm/themes/MoonLight/polybar/scripts/mic-control
+tail = true
+label = %output%
+
+click-right = pavucontrol
+click-left  = ~/.config/bspwm/themes/MoonLight/polybar/scripts/mic-control --mute
+scroll-up   = ~/.config/bspwm/themes/MoonLight/polybar/scripts/mic-control --up
+scroll-down = ~/.config/bspwm/themes/MoonLight/polybar/scripts/mic-control --down
+
+;; _-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_

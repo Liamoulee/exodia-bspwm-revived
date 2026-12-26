@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+# Volume helper using PipeWire (wpctl) with graceful fallbacks #
+SINK="@DEFAULT_AUDIO_SINK@"
+SOURCE="@DEFAULT_AUDIO_SOURCE@"
+
+get_raw() {
+	wpctl get-volume "${1}" 2>/dev/null || true
+}
+
+get_volume() {
+	local raw vol
+	raw=$(get_raw "${SINK}")
+	vol=$(awk '{print $2}' <<<"${raw}")
+	if [[ -z "${vol}" ]]; then
+		echo "0"
+		return
+	fi
+	awk -v v="${vol}" 'BEGIN { printf "%d\n", (v * 100) + 0.5 }'
+}
+
+is_muted() {
+	get_raw "$1" | grep -qi 'MUTED'
+}
+
+get_icon() {
+	local current="$1"
+	if (( current <= 0 )); then
+		echo "/usr/share/icons/dunst/volume-mute.png"
+	elif (( current <= 30 )); then
+		echo "/usr/share/icons/dunst/volume-low.png"
+	elif (( current <= 60 )); then
+		echo "/usr/share/icons/dunst/volume-mid.png"
+	else
+		echo "/usr/share/icons/dunst/volume-high.png"
+	fi
+}
+
+notify() {
+	local icon="$1" message="$2"
+	if command -v dunstify >/dev/null 2>&1; then
+		dunstify -u low --replace=69 -i "${icon}" "${message}" >/dev/null 2>&1 || true
+	fi
+}
+
+notify_volume() {
+	local current icon
+	current=$(get_volume)
+	icon=$(get_icon "${current}")
+	notify "${icon}" "Volume : ${current}%"
+}
+
+change_volume() {
+	local delta="$1"
+	if command -v wpctl >/dev/null 2>&1; then
+		wpctl set-mute "${SINK}" 0 >/dev/null 2>&1 || true
+		wpctl set-volume -l 1.0 "${SINK}" "${delta}" >/dev/null 2>&1 || true
+	fi
+	notify_volume
+}
+
+toggle_mute() {
+	if command -v wpctl >/dev/null 2>&1; then
+		wpctl set-mute "${SINK}" toggle >/dev/null 2>&1 || true
+		if is_muted "${SINK}"; then
+			notify "/usr/share/icons/dunst/volume-mute.png" "Mute"
+		else
+			notify_volume
+		fi
+	fi
+}
+
+toggle_mic() {
+	if command -v wpctl >/dev/null 2>&1; then
+		wpctl set-mute "${SOURCE}" toggle >/dev/null 2>&1 || true
+		if is_muted "${SOURCE}"; then
+			notify "/usr/share/icons/dunst/microphone-mute.png" "Microphone Switched OFF"
+		else
+			notify "/usr/share/icons/dunst/microphone.png" "Microphone Switched ON"
+		fi
+	fi
+}
+
+case "$1" in
+	--inc) change_volume "5%+" ;;
+	--dec) change_volume "5%-" ;;
+	--toggle) toggle_mute ;;
+	--toggle-mic) toggle_mic ;;
+	--get|"") get_volume ;;
+	*) get_volume ;;
+esac

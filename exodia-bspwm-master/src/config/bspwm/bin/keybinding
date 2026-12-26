@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+# kill yad to not interfere with this binds
+pkill -x yad 2>/dev/null || true
+
+# check if rofi is already running
+if pgrep -u "$UID" -x rofi >/dev/null 2>&1; then
+	pkill -u "$UID" -x rofi 2>/dev/null || true
+fi
+
+# define the config files
+KEYBINDING="$HOME/.config/bspwm/bin/keybinding.md"
+ROFI_THEME="$HOME/.config/bspwm/rofi/themes/keybinding.rasi"
+
+if [[ ! -r "$KEYBINDING" ]]; then
+	echo "no keybinding found." >&2
+	exit 1
+fi
+
+# use rofi to display the keybinds with the modified content
+rofi -dmenu -i -config "$ROFI_THEME" < "$KEYBINDING"

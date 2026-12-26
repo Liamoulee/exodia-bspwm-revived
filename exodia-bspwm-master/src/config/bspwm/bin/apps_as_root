@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+# ask for sudo password via rofi askpass #
+export SUDO_ASKPASS="$HOME/.config/bspwm/bin/askpass"
+
+# execute the application as root #
+if [[ $# -eq 0 ]]; then
+	echo "usage: apps_as_root <command> [args...]" >&2
+	exit 1
+fi
+exec sudo -A "$@"

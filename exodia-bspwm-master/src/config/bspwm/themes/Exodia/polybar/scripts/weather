@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+
+# Weather module for the Exodia polybar (OpenWeatherMap if configured, wttr.in fallback) #
+BSPWM_DIR="$HOME/.config/bspwm"
+
+conf_get() {
+	sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "${BSPWM_DIR}/exodia.conf" 2>/dev/null | head -n1 | sed 's/[[:space:]]*$//'
+}
+
+API_KEY=$(conf_get weather-API)
+CITY_ID=$(conf_get weather-city-ID)
+UNIT="metric"
+WEATHER_TEMP=""
+WEATHER_ICON=""
+
+if [[ -n "$API_KEY" && -n "$CITY_ID" ]] && command -v jq >/dev/null 2>&1; then
+	weather=$(curl -sf --max-time 5 "https://api.openweathermap.org/data/2.5/weather?appid=${API_KEY}&id=${CITY_ID}&units=${UNIT}" 2>/dev/null)
+	if [[ -n "$weather" ]]; then
+		temp=$(jq -r '.main.temp // empty' <<<"$weather" 2>/dev/null)
+		if [[ -n "$temp" ]]; then
+			WEATHER_TEMP=$(awk -v t="$temp" 'BEGIN { printf "%+.0f°C", t }')
+			code=$(jq -r '.weather[0].icon // empty' <<<"$weather" 2>/dev/null)
+			case "$code" in
+				01d) WEATHER_ICON="" ;;
+				01n) WEATHER_ICON="" ;;
+				09*|10*|11*) WEATHER_ICON="" ;;
+				13*) WEATHER_ICON="" ;;
+				*) WEATHER_ICON="" ;;
+			esac
+		fi
+	fi
+fi
+
+if [[ -z "$WEATHER_TEMP" ]]; then
+	temp=$(curl -sf --max-time 5 'https://wttr.in/?format=%t' 2>/dev/null | tr -d '[:space:]')
+	if [[ -n "$temp" ]]; then
+		# wttr.in returns e.g. "+10°C"; normalize to e.g. "+10°C"
+		WEATHER_TEMP="${temp}"
+	else
+		WEATHER_TEMP="--°C"
+	fi
+fi
+
+printf '%%{T3}%%{F#101419}%%{B#8B60E5} %s %s ' "${WEATHER_ICON}" "${WEATHER_TEMP}"

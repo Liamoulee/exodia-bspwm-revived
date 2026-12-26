@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+
+################################################################
+#                                                              #
+#  Copyright (C) 2020-2022 Aditya Shakya <adi1090x@gmail.com>  #
+#  Reconfigured For Exodia OS                                  #
+#                                                              #
+#  @author      : 00xWolf                                      #
+#    GitHub    : @mmsaeed509                                  #
+#    Developer : Mahmoud Mohamed                              #
+#  﫥  Copyright : Exodia OS                                    #
+#                                                              #
+################################################################
+
+# Import Current Theme #
+DIR="$HOME/.config/bspwm"
+ROFI_THEME="$DIR/rofi/themes/screenshot.rasi"
+
+# Theme Elements #
+prompt='Screenshot Tool'
+mesg="Screenshots are saved in the :
+\`$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Images")/Screenshots\` Directory"
+
+# Options #
+layout=$(grep 'USE_ICON' "$ROFI_THEME" 2>/dev/null | cut -d'=' -f2)
+if [[ "$layout" == 'NO' ]]; then
+	option_1="  Capture an Area"
+	option_2="  Capture a Window"
+	option_3="  Capture a Desktop"
+	option_4="     Capture a Monitor"
+	option_5="  Capture in 5s"
+	option_6="  Capture a Monitor in 5s"
+else
+	option_1=""
+	option_2=""
+	option_3=""
+	option_4=""
+	option_5=""
+	option_6=""
+fi
+
+# Rofi CMD #
+rofi_cmd() {
+	rofi -dmenu \
+		-p "$prompt" \
+		-mesg "$mesg" \
+		-markup-rows \
+		-theme "${ROFI_THEME}"
+}
+
+# Pass variables to rofi dmenu #
+run_rofi() {
+	echo -e "$option_1\n$option_3\n$option_5\n$option_2\n$option_4\n$option_6" | rofi_cmd
+}
+
+# Actions #
+chosen="$(run_rofi)"
+case "$chosen" in
+	"$option_1") takeshot --area ;;
+	"$option_2") takeshot --win ;;
+	"$option_3") takeshot --now ;;
+	"$option_4") takeshot --monitor ;;
+	"$option_5") takeshot --in5 ;;
+	"$option_6") takeshot --monitor5 ;;
+esac

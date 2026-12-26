@@ -1,0 +1,10 @@
+! -----------------------------------------------------------------------------------------------------
+!
+!    Exodia BSPWM session X resources
+!    Based on the official Exodia skeleton .Xresources
+!
+! -----------------------------------------------------------------------------------------------------
+
+#include "@HOME@/.Xresources.d/colors"
+#include "@HOME@/.Xresources.d/fonts"
+#include "@HOME@/.Xresources.d/rxvt-unicode"

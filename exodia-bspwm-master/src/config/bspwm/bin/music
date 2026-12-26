@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+# Launch ncmpcpp in an Alacritty window styled for the Exodia session #
+CONFIG="$HOME/.config/bspwm/alacritty/alacritty.toml"
+ALACRITTY_ARGS=()
+[[ -r "$CONFIG" ]] && ALACRITTY_ARGS=(--config-file "$CONFIG")
+
+if ! command -v ncmpcpp >/dev/null 2>&1; then
+	dunstify -u low "ncmpcpp is not installed" >/dev/null 2>&1 || true
+	exit 1
+fi
+
+if [[ "$1" == "--albumArtCover" ]]; then
+	if [[ -r "$HOME/.ncmpcpp/config-art" ]]; then
+		exec alacritty "${ALACRITTY_ARGS[@]}" --class 'Music,Music' \
+			-o window.dimensions.columns=109 -o window.dimensions.lines=22 \
+			-e ncmpcpp -c "$HOME/.ncmpcpp/config-art"
+	else
+		exec alacritty "${ALACRITTY_ARGS[@]}" --class 'Music,Music' \
+			-o window.dimensions.columns=109 -o window.dimensions.lines=22 \
+			-e ncmpcpp
+	fi
+else
+	exec alacritty "${ALACRITTY_ARGS[@]}" --class 'Music,Music' \
+		-o window.dimensions.columns=109 -o window.dimensions.lines=22 \
+		-e ncmpcpp
+fi

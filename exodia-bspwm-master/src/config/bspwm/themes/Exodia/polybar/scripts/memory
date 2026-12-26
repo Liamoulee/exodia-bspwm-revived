@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Used memory in GiB for polybar #
+awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END { printf "%.0f\n", (t-a)/1048576 }' /proc/meminfo

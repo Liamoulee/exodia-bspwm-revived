@@ -1,0 +1,324 @@
+#!/usr/bin/env bash
+#
+# Exodia OS - media status helper for Polybar
+# Supports any MPRIS player (Spotify, VLC, browsers, mpv, ...) via playerctl,
+# with a fallback to MPD/mpc.
+#
+# Usage:
+#   media title [maxlen]        -> static "Artist - Title"
+#   media icon prev|toggle|next -> glyph for the current state
+#   media prev|toggle|next      -> control the active player
+#   media status                -> debug line
+#   media render [options]      -> tail-friendly renderer for Polybar
+#
+# Render options:
+#   --mode scroll|controls|all  (default: all)
+#   --width N                   visible title width (default: 30)
+#   --prefix STR / --suffix STR static wrapper around the title
+#   --icon STR                  static icon prepended to the title
+#   --controls-prefix STR       static prefix prepended to the controls
+#   --prev-glyph / --toggle-glyph / --next-glyph   control glyphs
+#   --prev-font / --toggle-font / --next-font      Polybar font indices
+#   --prev-color / --play-color / --pause-color / --next-color  hex colors
+#   --fallback STR              text shown when nothing is playing
+#
+
+MAXLEN=42
+SEP=$'\x1f'
+FALLBACK="No media"
+PREV_GLYPH="玲"
+NEXT_GLYPH="怜"
+PLAY_GLYPH=""
+PAUSE_GLYPH=""
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+clean_text() {
+	local s="$1"
+	s=${s//$'\n'/ }
+	s=${s//$'\t'/ }
+	s=${s//$'\r'/ }
+	printf '%s' "$s" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]+/ /g'
+}
+
+# Pick the active MPRIS player in one playerctl call.
+# Output: name<TAB>status<TAB>artist<TAB>title
+poll_mpris() {
+	have playerctl || return 1
+	local -a lines=()
+	mapfile -t lines < <(playerctl -a metadata --format "{{playerName}}${SEP}{{status}}${SEP}{{artist}}${SEP}{{title}}" 2>/dev/null)
+	(( ${#lines[@]} )) || return 1
+	local line name status artist title
+	local -a chosen=() fallback=()
+	for line in "${lines[@]}"; do
+		[[ -z "$line" ]] && continue
+		IFS="$SEP" read -r name status artist title <<< "$line"
+		# A player without metadata still has a name; keep it as fallback.
+		[[ -z "$name" ]] && continue
+		if [[ "$status" == "Playing" ]]; then
+			printf '%s\t%s\t%s\t%s\n' "$name" "$status" "$artist" "$title"
+			return 0
+		fi
+		if [[ "$status" == "Paused" && ${#fallback[@]} -eq 0 ]]; then
+			fallback=("$name" "$status" "$artist" "$title")
+		fi
+		if (( ${#chosen[@]} == 0 )); then
+			chosen=("$name" "$status" "$artist" "$title")
+		fi
+	done
+	if (( ${#fallback[@]} )); then
+		printf '%s\t%s\t%s\t%s\n' "${fallback[@]}"
+		return 0
+	fi
+	if (( ${#chosen[@]} )); then
+		printf '%s\t%s\t%s\t%s\n' "${chosen[@]}"
+		return 0
+	fi
+	return 1
+}
+
+poll_mpc() {
+	have mpc || return 1
+	local cur status
+	cur=$(mpc current --format '%artist% - %title%' 2>/dev/null | head -n1)
+	[[ -z "$cur" || "$cur" == " - " ]] && cur=$(mpc current --format '%title%' 2>/dev/null | head -n1)
+	[[ -z "$cur" ]] && return 1
+	status=$(mpc status 2>/dev/null | sed -n '2p')
+	case "$status" in
+		*'[playing]'*) status="Playing" ;;
+		*) status="Paused" ;;
+	esac
+	printf 'mpd\t%s\t\t%s\n' "$status" "$cur"
+}
+
+# Output: status<TAB>display-text
+media_state() {
+	local name status artist title out
+	if IFS=$'\t' read -r name status artist title < <(poll_mpris); then
+		artist=$(clean_text "$artist")
+		title=$(clean_text "$title")
+		if [[ -n "$artist" && -n "$title" ]]; then
+			out="${artist} - ${title}"
+		elif [[ -n "$title" ]]; then
+			out="${title}"
+		elif [[ -n "$artist" ]]; then
+			out="${artist}"
+		else
+			out=""
+		fi
+		[[ -z "$out" ]] && out="$FALLBACK"
+		printf '%s\t%s\n' "$status" "$out"
+		return 0
+	fi
+	if IFS=$'\t' read -r name status artist title < <(poll_mpc); then
+		out=$(clean_text "$title")
+		[[ -z "$out" ]] && out="$FALLBACK"
+		printf '%s\t%s\n' "$status" "$out"
+		return 0
+	fi
+	printf 'Stopped\t%s\n' "$FALLBACK"
+}
+
+pick_control_player() {
+	have playerctl || return 1
+	local name status artist title
+	if IFS=$'\t' read -r name status artist title < <(poll_mpris); then
+		[[ -n "$name" && "$name" != "mpd" ]] || return 1
+		printf '%s\n' "$name"
+		return 0
+	fi
+	return 1
+}
+
+media_control() {
+	local action="$1" player
+	if player=$(pick_control_player); then
+		case "$action" in
+			prev) playerctl -p "$player" previous >/dev/null 2>&1 || true ;;
+			toggle) playerctl -p "$player" play-pause >/dev/null 2>&1 || true ;;
+			next) playerctl -p "$player" next >/dev/null 2>&1 || true ;;
+		esac
+		return 0
+	fi
+	if have mpc && mpc status >/dev/null 2>&1; then
+		case "$action" in
+			prev) mpc prev >/dev/null 2>&1 || true ;;
+			toggle) mpc toggle >/dev/null 2>&1 || true ;;
+			next) mpc next >/dev/null 2>&1 || true ;;
+		esac
+	fi
+}
+
+truncate_text() {
+	local s max="${1:-$MAXLEN}" out
+	out=$(clean_text "$2")
+	if (( ${#out} > max )); then
+		printf '%s...' "${out:0:max-3}"
+	else
+		printf '%s' "$out"
+	fi
+}
+
+show_icon() {
+	local which="$1" status
+	IFS=$'\t' read -r status _ < <(media_state)
+	case "$which" in
+		prev) printf '%s\n' "$PREV_GLYPH" ;;
+		next) printf '%s\n' "$NEXT_GLYPH" ;;
+		toggle)
+			if [[ "$status" == "Playing" ]]; then printf '%s\n' "$PAUSE_GLYPH"; else printf '%s\n' "$PLAY_GLYPH"; fi
+			;;
+	esac
+}
+
+# Run a Polybar formatting tag safely: only for known, config-provided values.
+font_tag() {
+	[[ -n "$1" ]] && printf '%%{T%s}' "$1"
+}
+color_tag() {
+	[[ -n "$1" ]] && printf '%%{F%s}' "$1"
+}
+
+render_loop() {
+	local mode="all" width=30 prefix="" suffix="" icon="" controls_prefix="" fallback="$FALLBACK"
+	local prev_glyph="$PREV_GLYPH" next_glyph="$NEXT_GLYPH" play_glyph="$PLAY_GLYPH" pause_glyph="$PAUSE_GLYPH"
+	local prev_font="" toggle_font="" next_font=""
+	local prev_color="" play_color="" pause_color="" next_color=""
+	while (( $# )); do
+		case "$1" in
+			--mode) mode="$2"; shift 2 ;;
+			--width) width="$2"; shift 2 ;;
+			--prefix) prefix="$2"; shift 2 ;;
+			--suffix) suffix="$2"; shift 2 ;;
+			--icon) icon="$2"; shift 2 ;;
+			--controls-prefix) controls_prefix="$2"; shift 2 ;;
+			--fallback) fallback="$2"; shift 2 ;;
+			--prev-glyph) prev_glyph="$2"; shift 2 ;;
+			--toggle-glyph) play_glyph="$2"; pause_glyph="$2"; shift 2 ;;
+			--play-glyph) play_glyph="$2"; shift 2 ;;
+			--pause-glyph) pause_glyph="$2"; shift 2 ;;
+			--next-glyph) next_glyph="$2"; shift 2 ;;
+			--prev-font) prev_font="$2"; shift 2 ;;
+			--toggle-font) toggle_font="$2"; shift 2 ;;
+			--next-font) next_font="$2"; shift 2 ;;
+			--prev-color) prev_color="$2"; shift 2 ;;
+			--play-color) play_color="$2"; shift 2 ;;
+			--pause-color) pause_color="$2"; shift 2 ;;
+			--next-color) next_color="$2"; shift 2 ;;
+			*) shift ;;
+		esac
+	done
+	(( width < 4 )) && width=4
+
+	local LC_ALL=C.UTF-8
+	local status text raw_title="__init__" title_window="" offset=0 start_frame=0 frame=0
+	local poll_every=3 frame_delay=0.25 last_output="" last_meta_frame=-99
+	local cycle sep="   •   " digits out controls show_title
+	local playing
+
+	# Compute a fixed-width scrolling window from a cycle of text.
+	compute_window() {
+		local t="$1" off="$2"
+		if (( ${#t} <= width )); then
+			title_window="$t"
+			return 0
+		fi
+		cycle="${t}${sep}"
+		local clen=${#cycle} i ch out=""
+		for (( i=0; i<width; i++ )); do
+			ch="${cycle:$(( (off + i) % clen )):1}"
+			out+="$ch"
+		done
+		title_window="$out"
+	}
+
+	local initials_done=0
+	while :; do
+		if (( frame - last_meta_frame >= poll_every )); then
+			last_meta_frame=$frame
+			IFS=$'\t' read -r status text < <(media_state)
+			[[ -z "$text" ]] && text="$fallback"
+			if [[ "$text" != "$raw_title" ]]; then
+				raw_title="$text"
+				offset=0
+				start_frame=$frame
+				initials_done=0
+			fi
+		fi
+		playing=0
+		[[ "$status" == "Playing" ]] && playing=1
+
+		if (( ${#raw_title} > width )); then
+			# Pause briefly at the start of each cycle, then scroll one cell per frame.
+			if (( playing )) && (( frame - start_frame > 7 )); then
+				offset=$(( offset + 1 ))
+				# Wrap offset inside the cycle length.
+				local clen=$(( ${#raw_title} + ${#sep} ))
+				(( offset >= clen )) && offset=0
+			fi
+			compute_window "$raw_title" "$offset"
+		else
+			title_window="$raw_title"
+		fi
+
+		local prev_t next_t toggle_t reset_t
+		reset_t=""
+		[[ -n "$prev_color$play_color$pause_color$next_color$prev_font$toggle_font$next_font" ]] && reset_t="%{F-}%{T-}"
+		prev_t="$(font_tag "$prev_font")$(color_tag "$prev_color")${prev_glyph}${reset_t}"
+		next_t="$(font_tag "$next_font")$(color_tag "$next_color")${next_glyph}${reset_t}"
+		if [[ "$status" == "Playing" ]]; then
+			toggle_t="$(font_tag "$toggle_font")$(color_tag "$pause_color")${pause_glyph}${reset_t}"
+		else
+			toggle_t="$(font_tag "$toggle_font")$(color_tag "$play_color")${play_glyph}${reset_t}"
+		fi
+		# Inline action tags make each glyph individually clickable.
+		controls="${controls_prefix}%{A1:${SELF} prev:}${prev_t}%{A} %{A1:${SELF} toggle:}${toggle_t}%{A} %{A1:${SELF} next:}${next_t}%{A} "
+		if [[ "$mode" == "controls" ]]; then
+			out="$controls"
+		else
+			show_title="${prefix}${icon}${title_window}${suffix}"
+			if [[ "$mode" == "scroll" ]]; then
+				out="$show_title"
+			else
+				out="${show_title} ${controls}"
+			fi
+		fi
+
+		if [[ "$out" != "$last_output" ]]; then
+			printf '%s\n' "$out"
+			last_output="$out"
+		fi
+		frame=$(( frame + 1 ))
+		sleep "$frame_delay"
+	done
+}
+
+SELF="$0"
+[[ "$SELF" != /* ]] && SELF="$(command -v "$SELF" 2>/dev/null || printf '%s' "$SELF")"
+
+CMD="${1:-title}"
+ARG="${2:-}"
+case "$CMD" in
+	title)
+		IFS=$'\t' read -r _status _text < <(media_state)
+		printf '[ %s ]\n' "$(truncate_text "${ARG:-$MAXLEN}" "$_text")"
+		;;
+	icon)
+		show_icon "${ARG:-toggle}"
+		;;
+	prev|toggle|next)
+		media_control "$CMD"
+		;;
+	status)
+		IFS=$'\t' read -r _status _text < <(media_state)
+		printf '%s\t%s\n' "$_status" "$_text"
+		;;
+	render)
+		shift
+		render_loop "$@"
+		;;
+	*)
+		echo "usage: media title|icon prev|toggle|next|prev|toggle|next|status|render [options]" >&2
+		exit 2
+		;;
+esac

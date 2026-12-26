@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+# bspwm config directory #
+BSPWM_DIR="$HOME/.config/bspwm"
+
+conf_get() {
+	sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "${BSPWM_DIR}/exodia.conf" 2>/dev/null | head -n1 | sed 's/[[:space:]]*$//'
+}
+
+command -v picom >/dev/null 2>&1 || exit 0
+
+PICOM=$(conf_get picom)
+PICOM=${PICOM:-default.conf}
+PICOM_CONF="${BSPWM_DIR}/picom/${PICOM}"
+if [[ ! -r "${PICOM_CONF}" ]]; then
+	PICOM_CONF="${BSPWM_DIR}/picom/default.conf"
+fi
+[[ -r "${PICOM_CONF}" ]] || exit 0
+
+# Terminate any previous picom instance for this user #
+pkill -u "$UID" -x picom 2>/dev/null || true
+
+# Wait until previous processes have shut down (bounded) #
+for _ in {1..20}; do
+	pgrep -u "$UID" -x picom >/dev/null 2>&1 || break
+	sleep 0.2
+done
+
+# Launch picom (modern picom no longer needs --experimental-backends) #
+picom -b --config "${PICOM_CONF}" >/dev/null 2>&1 &

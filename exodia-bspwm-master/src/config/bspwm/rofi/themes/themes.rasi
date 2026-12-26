@@ -1,0 +1,178 @@
+/*
+
+  @author      : 00xWolf
+    GitHub    : @mmsaeed509
+    Developer : Mahmoud Mohamed
+  﫥  Copyright : Exodia OS
+
+  Thème du menu de sélection des thèmes BSPWM.
+  L'aperçu en haut du menu suit le thème survolé (icon-current-entry).
+
+ */
+
+configuration {
+
+    show-icons:                 true;
+    drun-display-format:        "{name}";
+    disable-history:            true;
+    sidebar-mode:               false;
+    hover-select:               true;
+}
+
+/*****----- Global Properties -----*****/
+@import "colors.rasi"
+
+* {
+    font:                        "JetBrainsMono Nerd Font Bold 10";
+}
+
+/*****----- Main Window -----*****/
+window {
+    /* properties for window widget */
+    transparency:                "real";
+    location:                    center;
+    anchor:                      center;
+    fullscreen:                  false;
+    width:                       1080px;
+    height:                      94%;
+    x-offset:                    0px;
+    y-offset:                    0px;
+
+    /* properties for all widgets */
+    enabled:                     true;
+    border-radius:               6px;
+    border:                      2px;
+    border-color:                @foreground;
+    cursor:                      "default";
+    background-color:            @background;
+}
+
+/*****----- Main Box -----*****/
+mainbox {
+    enabled:                     true;
+    spacing:                     8px;
+    padding:                     14px;
+    background-color:            transparent;
+    orientation:                 vertical;
+    children:                    [ "inputbar", "listbox" ];
+}
+
+/*****----- Inputbar -----*****/
+inputbar {
+    enabled:                     true;
+    spacing:                     8px;
+    padding:                     8px 10px;
+    background-color:            @background;
+    border:                      1px;
+    border-color:                @foreground;
+    border-radius:               4px;
+    text-color:                  @foreground;
+    orientation:                 horizontal;
+    children:                    [ "textbox-prompt-colon", "entry" ];
+}
+textbox-prompt-colon {
+    enabled:                     true;
+    expand:                      true;
+    str:                         " [22] Bspwm Themes Are Available In Exodia \n   Have fun with your favorite theme ";
+    padding:                     4px 8px;
+    background-color:            transparent;
+    text-color:                  @foreground;
+}
+entry {
+    enabled:                     true;
+    expand:                      false;
+    padding:                     6px 12px;
+    border-radius:               4px;
+    background-color:            @background-alt;
+    text-color:                  @background;
+    cursor:                      text;
+    placeholder:                 " Rechercher ";
+    placeholder-color:           @background;
+}
+dummy {
+    expand:                      true;
+    background-color:            transparent;
+}
+
+/*****----- Listbox -----*****/
+listbox {
+    spacing:                     8px;
+    padding:                     0px;
+    background-color:            transparent;
+    orientation:                 vertical;
+    children:                    [ "icon-current-entry", "message", "listview" ];
+}
+
+/*****----- Aperçu dynamique du thème survolé -----*****/
+icon-current-entry {
+    enabled:                     true;
+    expand:                      false;
+    size:                        620px;
+    squared:                     false;
+    horizontal-align:            0.5;
+    vertical-align:              0.5;
+    background-color:            transparent;
+}
+
+/*****----- Listview -----*****/
+listview {
+    enabled:                     true;
+    columns:                     4;
+    lines:                       6;
+    cycle:                       false;
+    dynamic:                     true;
+    scrollbar:                   false;
+    layout:                      vertical;
+    reverse:                     false;
+    fixed-height:                true;
+    fixed-columns:               true;
+
+    spacing:                     10px;
+    background-color:            transparent;
+    text-color:                  @foreground;
+    cursor:                      "default";
+}
+
+/*****----- Elements -----*****/
+element {
+    enabled:                     true;
+    spacing:                     10px;
+    padding:                     8px;
+    border-radius:               4px;
+    background-color:            transparent;
+    text-color:                  @foreground;
+    cursor:                      pointer;
+    children:                    [ "element-text" ];
+}
+element normal.normal {
+    background-color:            inherit;
+    text-color:                  inherit;
+}
+element selected.normal {
+    background-image:            linear-gradient(#D1CDDC, #D1CDDC, #0F0A10);
+    text-color:                  @background;
+}
+element-text {
+    background-color:            transparent;
+    text-color:                  inherit;
+    cursor:                      inherit;
+    vertical-align:              0.5;
+    horizontal-align:            0.0;
+}
+
+/*****----- Message -----*****/
+message {
+    background-color:            transparent;
+    padding:                     0px;
+}
+textbox {
+    padding:                     0px;
+    background-color:            transparent;
+    text-color:                  @foreground;
+}
+error-message {
+    padding:                     12px;
+    border-radius:               5px;
+    background-color:            @background;
+    text-color:                  @foreground;
+}

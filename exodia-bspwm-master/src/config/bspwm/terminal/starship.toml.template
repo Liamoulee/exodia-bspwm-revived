@@ -1,0 +1,73 @@
+# Starship powerline prompt template for Exodia BSPWM.
+# bin/bspterm-theme replaces the color placeholders with colors parsed from the
+# active theme's colorScheme and writes ~/.config/starship.toml.
+#
+# Layout follows shell.png: one powerline line with the distro icon, current
+# path, a green git branch (only inside repositories) and the prompt glyph,
+# plus a rounded clock pill flush right. Palette colors follow the theme.
+
+add_newline = false
+
+format = """[](fg:distro_bg)$os[](fg:distro_bg bg:path_bg)$directory$git_branch${custom.path_arrow}$character"""
+right_format = """[](fg:time_bg)$time[](fg:time_bg)"""
+palette = "exodia"
+
+[palettes.exodia]
+base = "{{base}}"
+base_fg = "{{base_fg}}"
+distro_bg = "{{distro_bg}}"
+distro_fg = "{{distro_fg}}"
+path_bg = "{{path_bg}}"
+path_fg = "{{path_fg}}"
+git_bg = "{{git_bg}}"
+git_fg = "{{git_fg}}"
+git_icon = "{{git_icon}}"
+time_bg = "{{time_bg}}"
+time_fg = "{{time_fg}}"
+time_icon = "{{time_icon}}"
+char_fg = "{{char_fg}}"
+accent = "{{accent}}"
+error = "{{error}}"
+
+[fill]
+symbol = " "
+
+[os]
+disabled = false
+format = "[ $symbol ]($style)"
+style = "fg:distro_fg bg:distro_bg"
+
+[os.symbols]
+# Arch/EndeavourOS glyph present in JetBrainsMono Nerd Font
+EndeavourOS = ""
+Arch = ""
+Linux = ""
+
+[directory]
+style = "fg:path_fg bg:path_bg"
+format = "[ $path ]($style)"
+truncation_length = 3
+truncation_symbol = "…/"
+truncate_to_repo = false
+
+[git_branch]
+style = "fg:git_fg bg:git_bg"
+format = "[](fg:path_bg bg:git_bg)[  ](fg:git_icon bg:git_bg)[$branch ]($style)[](fg:git_bg)"
+
+# Closing powerline arrow shown only when there is no git branch segment.
+[custom.path_arrow]
+command = "printf ''"
+when = "! git rev-parse --is-inside-work-tree >/dev/null 2>&1"
+format = "[$output](fg:path_bg)"
+
+[time]
+disabled = false
+time_format = "%H:%M"
+style = "fg:time_fg bg:time_bg"
+format = "[  ](fg:time_icon bg:time_bg)[$time ](fg:time_fg bg:time_bg)"
+
+[character]
+format = " $symbol "
+success_symbol = "[❯](fg:char_fg)"
+error_symbol = "[❯](fg:error)"
+vimcmd_symbol = "[❮](fg:char_fg)"

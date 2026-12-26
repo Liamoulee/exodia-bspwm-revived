@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+# Directories #
+DIR="$HOME/.config/bspwm"
+BSP="$HOME/.config/bspwm/themes"
+EXODIA_CONFIG_FILE="${DIR}/exodia.conf"
+THEMES_RASI="$DIR/rofi/themes/themes.rasi"
+
+command -v rofi >/dev/null 2>&1 || exit 0
+
+# get No. themes #
+NUM_OF_THEMES=$(find "$BSP" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+if [[ -f "$THEMES_RASI" ]]; then
+	sed -i -E "s/^([[:space:]]*str:[[:space:]]*).*/\\1\" [${NUM_OF_THEMES}] Bspwm Themes Are Available In Exodia \\\\n   Have fun with your favorite theme \";/" "$THEMES_RASI"
+fi
+
+# Get available themes #
+mapfile -t AVAILABLE_THEMES < <(find "$BSP" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort)
+if [[ ${#AVAILABLE_THEMES[@]} -eq 0 ]]; then
+	exit 0
+fi
+
+# Build menu entries: each theme carries its preview image as rofi icon so the
+# icon-current-entry widget shows the hovered theme in the top of the menu.
+MENU_ENTRIES() {
+	local theme preview fallback
+	fallback="${BSP}/Exodia/preview.png"
+	for theme in "${AVAILABLE_THEMES[@]}"; do
+		preview="${BSP}/${theme}/preview.png"
+		[[ -r "${preview}" ]] || preview="${fallback}"
+		if [[ -r "${preview}" ]]; then
+			printf '%s\0icon\x1f%s\n' "${theme}" "${preview}"
+		else
+			printf '%s\n' "${theme}"
+		fi
+	done
+}
+
+# Pass available themes to rofi #
+SELECTED_THEME=$(MENU_ENTRIES | rofi -theme "${THEMES_RASI}" -show-icons -dmenu -selected-row 0)
+
+# Apply the chosen theme #
+if [[ -n "$SELECTED_THEME" ]]; then
+	THEME_PATH="$BSP/$SELECTED_THEME"
+	if [[ -d "$THEME_PATH" ]]; then
+		if grep -q '^exodiaTheme[[:space:]]*=' "$EXODIA_CONFIG_FILE"; then
+			sed -i "s/^exodiaTheme[[:space:]]*=.*/exodiaTheme = ${SELECTED_THEME}/" "$EXODIA_CONFIG_FILE"
+		else
+			printf '\nexodiaTheme = %s\n' "$SELECTED_THEME" >> "$EXODIA_CONFIG_FILE"
+		fi
+		if [[ -x "$THEME_PATH/apply-theme" || -r "$THEME_PATH/apply-theme" ]]; then
+			bash "$THEME_PATH/apply-theme"
+		fi
+	else
+		bash "$DIR/rofi/bin/error"
+	fi
+fi

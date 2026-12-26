@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+# A script to get colours from xrdb & deploy it to polybar, alacritty, rofi, jgmenu, dunst. #
+
+DIR="$HOME/.config/bspwm"
+JGMENU_DIR="$HOME/.config/jgmenu"
+CONF_FILE="${DIR}/exodia.conf"
+
+conf_get() {
+	sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "${CONF_FILE}" 2>/dev/null | head -n1 | sed 's/[[:space:]]*$//'
+}
+
+# get values #
+ICONS=$(conf_get icons); ICONS=${ICONS:-Green-Icons}
+THEME_NAME=$(conf_get exodiaTheme); THEME_NAME=${THEME_NAME:-Exodia}
+BACKGROUND_THEME=$(conf_get background); BACKGROUND_THEME=${BACKGROUND_THEME:-/usr/share/backgrounds/wolf.jpeg}
+
+xres_get() {
+	xrdb -query 2>/dev/null | awk -v key="$1" '$1 ~ (key ":$") { print $2; exit }'
+}
+
+GET_COLORS () {
+	FOREGROUND=$(xres_get foreground); FOREGROUND=${FOREGROUND:-#D1CDDC}
+	BACKGROUND=$(xres_get background); BACKGROUND=${BACKGROUND:-#0F0A10}
+	CURSOR=$(xres_get cursorColor); CURSOR=${CURSOR:-#D1CDDC}
+	BLACK=$(xres_get color0); BLACK=${BLACK:-#0F0A10}
+	RED=$(xres_get color1); RED=${RED:-#8E74A0}
+	GREEN=$(xres_get color2); GREEN=${GREEN:-#8962D6}
+	YELLOW=$(xres_get color3); YELLOW=${YELLOW:-#8B5EE6}
+	BLUE=$(xres_get color4); BLUE=${BLUE:-#8F63E8}
+	MAGENTA=$(xres_get color5); MAGENTA=${MAGENTA:-#759CA7}
+	CYAN=$(xres_get color6); CYAN=${CYAN:-#6DD588}
+	WHITE=$(xres_get color7); WHITE=${WHITE:-#D1CDDC}
+	ALTBLACK=$(xres_get color8); ALTBLACK=${ALTBLACK:-#928F9A}
+	ALTRED=$(xres_get color9); ALTRED=${ALTRED:-#8E74A0}
+	ALTGREEN=$(xres_get color10); ALTGREEN=${ALTGREEN:-#8962D6}
+	ALTYELLOW=$(xres_get color11); ALTYELLOW=${ALTYELLOW:-#8B5EE6}
+	ALTBLUE=$(xres_get color12); ALTBLUE=${ALTBLUE:-#8F63E8}
+	ALTMAGENTA=$(xres_get color13); ALTMAGENTA=${ALTMAGENTA:-#759CA7}
+	ALTCYAN=$(xres_get color14); ALTCYAN=${ALTCYAN:-#6DD588}
+	ALTWHITE=$(xres_get color15); ALTWHITE=${ALTWHITE:-#D1CDDC}
+}
+
+BSP_TERM () {
+	[[ -d "${DIR}/alacritty" ]] || return 0
+	cat > "${DIR}/alacritty/colors.toml" <<- _EOF_
+		#####################################
+		#                                   #
+		#  @author      : 00xWolf           #
+		#    GitHub    : @mmsaeed509       #
+		#    Developer : Mahmoud Mohamed   #
+		#  﫥  Copyright : Exodia OS         #
+		#                                   #
+		#####################################
+
+		# Colors configuration #
+		[colors.primary]
+		background = '${BACKGROUND}'
+		foreground = '${FOREGROUND}'
+
+		# Normal colors #
+		[colors.normal]
+		black   = '${BLACK}'
+		red     = '${RED}'
+		green   = '${GREEN}'
+		yellow  = '${YELLOW}'
+		blue    = '${BLUE}'
+		magenta = '${MAGENTA}'
+		cyan    = '${CYAN}'
+		white   = '${WHITE}'
+
+		# Bright colors #
+		[colors.bright]
+		black   = '${ALTBLACK}'
+		red     = '${ALTRED}'
+		green   = '${ALTGREEN}'
+		yellow  = '${ALTYELLOW}'
+		blue    = '${ALTBLUE}'
+		magenta = '${ALTMAGENTA}'
+		cyan    = '${ALTCYAN}'
+		white   = '${ALTWHITE}'
+	_EOF_
+}
+
+BSP_ROFI () {
+	[[ -d "${DIR}/rofi/themes" ]] || return 0
+	cat > "${DIR}/rofi/themes/colors.rasi" <<- _EOF_
+	/*
+	  	@author      : 00xWolf
+	  	  GitHub    : @mmsaeed509
+	  	  Developer : Mahmoud Mohamed
+	  	﫥  Copyright : Exodia OS
+	*/
+
+	* {
+		background:			${BACKGROUND};
+		background-alt:		${ALTBLACK};
+		foreground:			${FOREGROUND};
+		selected:			${BLUE};
+		active:				${BLUE};
+		highlight:			${CYAN};
+		urgent:				${RED};
+		on:					${GREEN};
+		off:				${RED};
+	}
+	_EOF_
+}
+
+BSP_DUNST () {
+	local dunstrc="${DIR}/dunst/dunstrc"
+	[[ -f "${dunstrc}" ]] || return 0
+
+	local tmp
+	tmp=$(mktemp) || return 1
+	awk '/^\[urgency_low\]/{exit} {print}' "${dunstrc}" > "${tmp}"
+	cat >> "${tmp}" <<- _EOF_
+	[urgency_low]
+	timeout = 2
+	background  = "${BACKGROUND}"
+	foreground  = "${FOREGROUND}"
+	frame_color = "${BLUE}"
+
+	[urgency_normal]
+	timeout = 5
+	background  = "${BACKGROUND}"
+	foreground  = "${FOREGROUND}"
+	frame_color = "${BLUE}"
+
+	[urgency_critical]
+	timeout = 0
+	background  = "${BACKGROUND}"
+	foreground  = "${FOREGROUND}"
+	frame_color = "${BLUE}"
+	_EOF_
+	mv "${tmp}" "${dunstrc}"
+}
+
+BSP_JGMENU () {
+	local rc="${JGMENU_DIR}/jgmenurc"
+	[[ -f "${rc}" ]] || return 0
+	sed -i -E "s/^icon_theme[[:space:]]*=.*/icon_theme = ${ICONS}/" "${rc}"
+	sed -i -E "s/^color_menu_bg[[:space:]]*=.*/color_menu_bg = ${BACKGROUND} 100/" "${rc}"
+	sed -i -E "s/^color_menu_border[[:space:]]*=.*/color_menu_border = ${FOREGROUND}/" "${rc}"
+	sed -i -E "s/^color_norm_bg[[:space:]]*=.*/color_norm_bg = ${BACKGROUND} 0/" "${rc}"
+	sed -i -E "s/^color_norm_fg[[:space:]]*=.*/color_norm_fg = ${FOREGROUND} 100/" "${rc}"
+	sed -i -E "s/^color_sel_bg[[:space:]]*=.*/color_sel_bg = ${FOREGROUND} 50/" "${rc}"
+	sed -i -E "s/^color_sel_fg[[:space:]]*=.*/color_sel_fg = ${FOREGROUND} 100/" "${rc}"
+	sed -i -E "s/^color_sep_fg[[:space:]]*=.*/color_sep_fg = ${FOREGROUND} 40/" "${rc}"
+}
+
+BSP_ROFI_THEMES_MENU () {
+	local themes_dir="${DIR}/rofi/themes"
+	[[ -d "${themes_dir}" ]] || return 0
+
+	local f
+	for f in "${themes_dir}/launcher.rasi" "${themes_dir}/mpd.rasi"; do
+		if [[ -f "${f}" ]] && grep -q 'background-image:' "${f}"; then
+			sed -i -E "s#^([[:space:]]*background-image:[[:space:]]*).*#\\1url(\"${BACKGROUND_THEME}\", width);#" "${f}"
+		fi
+	done
+
+	local themes_rasi="${themes_dir}/themes.rasi"
+	if [[ -f "${themes_rasi}" ]]; then
+		if grep -q 'background-image:.*url(' "${themes_rasi}"; then
+			sed -i -E "s#url\(\"[^\"]*\", width\)#url(\"~/.config/bspwm/themes/${THEME_NAME}/preview.png\", width)#" "${themes_rasi}"
+		fi
+		if grep -q 'linear-gradient(' "${themes_rasi}"; then
+			sed -i -E "s|linear-gradient\([^)]*\)|linear-gradient(${FOREGROUND}, ${FOREGROUND}, ${BACKGROUND})|" "${themes_rasi}"
+		fi
+	fi
+}
+
+mkdir -p "${DIR}/alacritty" "${DIR}/rofi/themes" "${DIR}/dunst" "${JGMENU_DIR}" 2>/dev/null || true
+
+GET_COLORS
+BSP_TERM
+BSP_ROFI
+BSP_DUNST
+BSP_JGMENU
+BSP_ROFI_THEMES_MENU

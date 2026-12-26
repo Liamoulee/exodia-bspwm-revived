@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+# Screenshot helper using maim/xclip/dunst (replacement for skeleton takeshot) #
+time=$(date +%Y-%m-%d-%H-%M-%S)
+dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Images")/Screenshots"
+mkdir -p "$dir"
+file="Screenshot_${time}.png"
+shot_path="$dir/$file"
+
+notify_cmd() {
+	if command -v dunstify >/dev/null 2>&1; then
+		dunstify -u low --replace=699 -i "$1" "$2" >/dev/null 2>&1 || true
+	fi
+}
+
+notify_view() {
+	notify_cmd "$shot_path" "Copied to clipboard."
+	if command -v paplay >/dev/null 2>&1 && [[ -r /usr/share/sounds/freedesktop/stereo/screen-capture.oga ]]; then
+		paplay /usr/share/sounds/freedesktop/stereo/screen-capture.oga >/dev/null 2>&1 &
+	fi
+	if command -v viewnior >/dev/null 2>&1; then
+		viewnior "$shot_path" >/dev/null 2>&1 &
+	fi
+	if [[ -e "$shot_path" ]]; then
+		notify_cmd "$shot_path" "Screenshot Saved."
+	else
+		notify_cmd "/usr/share/icons/dunst/picture.png" "Screenshot Deleted."
+	fi
+}
+
+copy_shot() {
+	tee "$shot_path" | xclip -selection clipboard -t image/png
+}
+
+countdown() {
+	local sec
+	for sec in $(seq "$1" -1 1); do
+		if command -v dunstify >/dev/null 2>&1; then
+			dunstify -t 1000 --replace=699 -i /usr/share/icons/dunst/timer.png "Taking shot in : $sec" >/dev/null 2>&1 || true
+		fi
+		sleep 1
+	done
+}
+
+get_monitor_geometry() {
+	local mx my geom w h x y
+	if command -v xdotool >/dev/null 2>&1; then
+		eval "$(xdotool getmouselocation --shell 2>/dev/null)"
+		mx="${X:-0}"; my="${Y:-0}"
+	else
+		mx=0; my=0
+	fi
+	while read -r geom; do
+		[[ "$geom" =~ ^([0-9]+)x([0-9]+)\+([0-9]+)\+([0-9]+)$ ]] || continue
+		w="${BASH_REMATCH[1]}"; h="${BASH_REMATCH[2]}"
+		x="${BASH_REMATCH[3]}"; y="${BASH_REMATCH[4]}"
+		if (( mx >= x && mx < x + w && my >= y && my < y + h )); then
+			echo "$geom"
+			return 0
+		fi
+	done < <(xrandr --query 2>/dev/null | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | sort -u)
+	return 1
+}
+
+shotnow() {
+	maim -u -f png | copy_shot
+	notify_view
+}
+
+shot5() {
+	countdown 5
+	maim -u -f png | copy_shot
+	notify_view
+}
+
+shotwin() {
+	maim -u -f png -i "$(xdotool getactivewindow)" | copy_shot
+	notify_view
+}
+
+shotarea() {
+	maim -u -f png -s -b 2 -c 0.35,0.55,0.85,0.25 -l | copy_shot
+	notify_view
+}
+
+shotmonitor() {
+	local geometry
+	geometry=$(get_monitor_geometry || true)
+	if [[ -z "$geometry" ]]; then
+		shotnow
+		return
+	fi
+	maim -u -f png -g "$geometry" | copy_shot
+	notify_view
+}
+
+shotmonitor5() {
+	local geometry
+	geometry=$(get_monitor_geometry || true)
+	countdown 5
+	if [[ -z "$geometry" ]]; then
+		maim -u -f png | copy_shot
+	else
+		maim -u -f png -g "$geometry" | copy_shot
+	fi
+	notify_view
+}
+
+command -v maim >/dev/null 2>&1 || { echo "maim is required"; exit 1; }
+
+case "$1" in
+	--now) shotnow ;;
+	--in5) shot5 ;;
+	--in10) countdown 10; shotnow ;;
+	--win) shotwin ;;
+	--area) shotarea ;;
+	--monitor) shotmonitor ;;
+	--monitor5) shotmonitor5 ;;
+	*) echo "Available Options : --now --in5 --in10 --win --area --monitor --monitor5" ;;
+esac
+exit 0

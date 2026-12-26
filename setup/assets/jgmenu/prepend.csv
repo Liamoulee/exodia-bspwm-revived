@@ -1,0 +1,19 @@
+@icon,,18,17,16,16,0,left,top,#8B60E5,#8B60E5,/usr/share/exodia/jgmenu/MenuIcons/search.png
+@search,,42,15,150,20,2,left,top,#D1CDDC,#8B60E5,search ...
+
+Terminal,bspterm -float,/usr/share/exodia/jgmenu/MenuIcons/terminal.png
+Terminal (tiled),bspterm,/usr/share/exodia/jgmenu/MenuIcons/terminal.png
+Web Browser,brave,/usr/share/exodia/jgmenu/MenuIcons/web-browser.png
+File manager,thunar,/usr/share/exodia/jgmenu/MenuIcons/file-manager.png
+Text Editor,alacritty --config-file ~/.config/bspwm/alacritty/alacritty.toml -e nvim,/usr/share/exodia/jgmenu/MenuIcons/edit-note.png
+Music Player,music --albumArtCover,/usr/share/exodia/jgmenu/MenuIcons/music.png
+
+^sep()
+Applications,~/.config/bspwm/rofi/bin/launcher,/usr/share/exodia/jgmenu/MenuIcons/applications.png
+Exit,~/.config/bspwm/rofi/bin/powermenu,/usr/share/exodia/jgmenu/MenuIcons/exit.png
+
+BSPWM,^checkout(bspwm),/usr/share/exodia/jgmenu/MenuIcons/bspwm.png
+^tag(bspwm)
+Edit Config,alacritty --config-file ~/.config/bspwm/alacritty/alacritty.toml -e nvim ~/.config/bspwm/bspwmrc,/usr/share/exodia/jgmenu/MenuIcons/edit-note.png
+Restart,bspc wm -r,/usr/share/exodia/jgmenu/MenuIcons/restart.png
+Exit,bspc quit,/usr/share/exodia/jgmenu/MenuIcons/exit.png

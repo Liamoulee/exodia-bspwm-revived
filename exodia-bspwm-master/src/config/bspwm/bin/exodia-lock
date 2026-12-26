@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+# Lock the current X11 session with i3lock (replacement for betterlockscreen) #
+BG="${EXODIA_LOCK_BG:-/usr/share/backgrounds/wolf.jpeg}"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/exodia"
+CACHE_IMG="${CACHE_DIR}/lock.png"
+
+if ! command -v i3lock >/dev/null 2>&1; then
+	if command -v dunstify >/dev/null 2>&1; then
+		dunstify -u critical "Lock failed: i3lock is not installed" >/dev/null 2>&1 || true
+	fi
+	exit 1
+fi
+
+# Build a dimmed, blurred lock background once (or when the wallpaper changes) #
+if command -v convert >/dev/null 2>&1 && [[ -r "${BG}" ]]; then
+	mkdir -p "${CACHE_DIR}" 2>/dev/null || true
+	if [[ ! -s "${CACHE_IMG}" || "${BG}" -nt "${CACHE_IMG}" ]]; then
+		convert "${BG}" -resize 1920x1080^ -gravity center -extent 1920x1080 \
+			-blur 0x10 -fill '#0F0A10' -colorize 35% "${CACHE_IMG}" >/dev/null 2>&1 || true
+	fi
+fi
+
+if [[ "$1" == "--update" ]]; then
+	exit 0
+fi
+
+if [[ -s "${CACHE_IMG}" ]]; then
+	exec i3lock -n -i "${CACHE_IMG}" -c 0F0A10
+elif [[ -r "${BG}" ]]; then
+	exec i3lock -n -i "${BG}" -c 0F0A10
+else
+	exec i3lock -n -c 0F0A10
+fi

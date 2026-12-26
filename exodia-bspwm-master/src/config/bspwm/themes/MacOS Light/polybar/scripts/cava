@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+
+# cava may emit terminal escape sequences (for example an OSC title sequence
+# when audio startup fails).  They are not bar values and must never reach int().
+ANSI_ESCAPE = re.compile(r'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]')
+
+
+def run_subproc():
+    ramp_list = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█']
+    for raw_line in sys.stdin:
+        line = ANSI_ESCAPE.sub('', raw_line).strip()
+        bars = []
+        for token in line.split():
+            try:
+                bars.append(int(token))
+            except ValueError:
+                continue
+        if not bars:
+            continue
+        output = ''.join(ramp_list[min(max(bar, 0), len(ramp_list) - 1)] for bar in bars)
+        print(output, flush=True)
+    return 0
+
+
+if len(sys.argv) > 1 and sys.argv[1] == '--subproc':
+    sys.exit(run_subproc())
+
+parser = argparse.ArgumentParser()
+parser.add_argument('-f', '--framerate', type=int, default=60,
+                    help='Framerate to be used by cava, default is 60')
+parser.add_argument('-b', '--bars', type=int, default=8,
+                    help='Amount of bars, default is 8')
+parser.add_argument('-e', '--extra_colors', default='fdd,fcc,fbb,faa',
+                    help='Color gradient used on higher values, separated by commas')
+parser.add_argument('-c', '--channels', choices=['stereo', 'left', 'right', 'average'],
+                    help='Audio channels to be used, defaults to stereo')
+
+opts = parser.parse_args()
+conf_channels = ''
+if opts.channels and opts.channels != 'stereo':
+    conf_channels = (
+        'channels=mono\n'
+        f'mono_option={opts.channels}\n'
+    )
+
+conf_ascii_max_range = 12 + len([i for i in opts.extra_colors.split(',') if i])
+
+fd, cava_conf = tempfile.mkstemp(prefix='polybar-cava-conf.', suffix='.conf')
+os.close(fd)
+with open(cava_conf, 'w') as cava_conf_file:
+    cava_conf_file.write(
+        '[general]\n'
+        f'framerate={opts.framerate}\n'
+        f'bars={opts.bars}\n'
+        '[output]\n'
+        'method=raw\n'
+        'data_format=ascii\n'
+        f'ascii_max_range={conf_ascii_max_range}\n'
+        'bar_delimiter=32\n'
+        + conf_channels
+    )
+
+cava_proc = subprocess.Popen(['cava', '-p', cava_conf], stdout=subprocess.PIPE)
+self_proc = subprocess.Popen(['python3', __file__, '--subproc'], stdin=cava_proc.stdout)
+# The helper owns the read end; close it in the parent so cava exits promptly.
+cava_proc.stdout.close()
+
+
+def cleanup(sig=None, frame=None):
+    for proc in (self_proc, cava_proc):
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+        except OSError:
+            pass
+    try:
+        os.remove(cava_conf)
+    except OSError:
+        pass
+    if sig is not None:
+        sys.exit(0)
+
+
+signal.signal(signal.SIGTERM, cleanup)
+signal.signal(signal.SIGINT, cleanup)
+
+try:
+    self_proc.wait()
+finally:
+    cleanup()

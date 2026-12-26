@@ -1,0 +1,342 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+BSPWM_DIR="$HOME/.config/bspwm"
+XRES="$HOME/.Xresources.d"
+EXODIA_CONFIG_FILE="${BSPWM_DIR}/exodia.conf"
+CONFIG_DIR="$HOME/.config"
+BACKUP_DIR="${CONFIG_DIR}/exodia-backups"
+THEME_NAME=$(sed -n 's/^[[:space:]]*exodiaTheme[[:space:]]*=[[:space:]]*//p' "${EXODIA_CONFIG_FILE}" 2>/dev/null | head -n1 | sed 's/[[:space:]]*$//')
+THEME_NAME=${THEME_NAME:-Exodia}
+PREVIEW_IMG="${BSPWM_DIR}/themes/${THEME_NAME}/preview.png"
+THEME_CONFIG="${BSPWM_DIR}/themes/${THEME_NAME}/theme.conf"
+NOTIFY_ICON="/usr/share/icons/dunst/themes.png"
+
+notify() {
+	local message="$1" icon="${2:-}"
+	[[ "${EXODIA_NO_NOTIFY:-0}" == "1" ]] && return 0
+	command -v dunstify >/dev/null 2>&1 || return 0
+	# Only send when our notification daemon is running; avoid blocking on D-Bus activation #
+	pgrep -u "${UID:-$(id -u)}" -x dunst >/dev/null 2>&1 || return 0
+	local -a args=()
+	if [[ -n "${icon}" && -r "${icon}" ]]; then
+		args+=(-i "${icon}")
+	fi
+	args+=("${message}")
+	# Fire-and-forget with a bounded lifetime so theme switching never stalls #
+	if command -v timeout >/dev/null 2>&1; then
+		timeout 2 dunstify "${args[@]}" >/dev/null 2>&1 &
+	else
+		dunstify "${args[@]}" >/dev/null 2>&1 &
+	fi
+}
+
+# Read a `key = value` setting from a file #
+file_get() {
+	sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null | head -n1 | sed 's/[[:space:]]*$//'
+}
+
+# Idempotently set a `key = value` in exodia.conf (append when missing) #
+set_conf() {
+	local key="$1" val="$2" tmp
+	[[ -f "${EXODIA_CONFIG_FILE}" ]] || : > "${EXODIA_CONFIG_FILE}"
+	tmp=$(mktemp) || return 1
+	awk -v k="${key}" -v v="${val}" '
+		BEGIN { done = 0 }
+		$0 ~ "^[[:space:]]*" k "[[:space:]]*=" {
+			if (!done) { print k " = " v; done = 1 }
+			next
+		}
+		{ print }
+		END { if (!done) print k " = " v }
+	' "${EXODIA_CONFIG_FILE}" > "${tmp}" && mv "${tmp}" "${EXODIA_CONFIG_FILE}"
+}
+
+# Preserve the original user file once before apply-theme ever edits it #
+backup_file() {
+	local file="$1" rel safe backup
+	[[ -e "${file}" ]] || return 0
+	mkdir -p "${BACKUP_DIR}" 2>/dev/null || true
+	rel="${file#"${HOME}/"}"
+	safe="${rel//\//__}"
+	backup="${BACKUP_DIR}/${safe}.bak"
+	if [[ ! -e "${backup}" ]]; then
+		cp -a "${file}" "${backup}" 2>/dev/null || true
+	fi
+}
+
+# Update/add a key inside a gtk-3/gtk-4 settings.ini [Settings] section #
+set_ini_key() {
+	local file="$1" key="$2" value="$3"
+	mkdir -p "$(dirname "${file}")" 2>/dev/null || true
+	[[ -f "${file}" ]] || : > "${file}"
+	backup_file "${file}"
+	if grep -qE "^[[:space:]]*${key}[[:space:]]*=" "${file}"; then
+		sed -i -E "s|^[[:space:]]*${key}[[:space:]]*=.*|${key}=${value}|" "${file}"
+	elif grep -q '^\[Settings\]' "${file}"; then
+		sed -i "/^\[Settings\]/a ${key}=${value}" "${file}"
+	else
+		printf '\n[Settings]\n%s=%s\n' "${key}" "${value}" >> "${file}"
+	fi
+}
+
+# Update/add a key inside ~/.gtkrc-2.0 (quoted value) #
+set_gtkrc_key() {
+	local file="$1" key="$2" value="$3"
+	[[ -f "${file}" ]] || : > "${file}"
+	backup_file "${file}"
+	if grep -qE "^[[:space:]]*${key}[[:space:]]*=" "${file}"; then
+		sed -i -E "s|^[[:space:]]*${key}[[:space:]]*=.*|${key}=\"${value}\"|" "${file}"
+	else
+		printf '%s="%s"\n' "${key}" "${value}" >> "${file}"
+	fi
+}
+
+# Update/add a line in the bspwm xsettingsd config #
+set_xsettings_key() {
+	local file="$1" key="$2" value="$3"
+	[[ -f "${file}" ]] || return 0
+	if grep -qE "^[[:space:]]*${key}[[:space:]]" "${file}"; then
+		sed -i -E "s|^[[:space:]]*${key}[[:space:]].*|${key} ${value}|" "${file}"
+	else
+		printf '%s %s\n' "${key}" "${value}" >> "${file}"
+	fi
+}
+
+# Get Theme config #
+GET_THEME_CONFIG() {
+	[[ -r "${THEME_CONFIG}" ]] || return 0
+	expand_home() {
+		case "$1" in
+			"~") printf '%s\n' "$HOME" ;;
+			"~/"*) printf '%s/%s\n' "$HOME" "${1#\~/}" ;;
+			*) printf '%s\n' "$1" ;;
+		esac
+	}
+
+	BACKGROUND=$(file_get "${THEME_CONFIG}" background)
+	BACKGROUND=${BACKGROUND:-/usr/share/backgrounds/wolf.jpeg}
+	BACKGROUND=$(expand_home "${BACKGROUND}")
+	if [[ ! -r "${BACKGROUND}" ]]; then
+		BACKGROUND="/usr/share/backgrounds/wolf.jpeg"
+	fi
+
+	THEME=$(file_get "${THEME_CONFIG}" theme)
+	THEME=${THEME:-Tokyonight-Dark-B}
+	if [[ ! -d "/usr/share/themes/${THEME}" && ! -d "${HOME}/.themes/${THEME}" ]]; then
+		THEME="Tokyonight-Dark-B"
+	fi
+
+	ICONS=$(file_get "${THEME_CONFIG}" icons)
+	ICONS=${ICONS:-Green-Icons}
+	if [[ ! -d "/usr/share/icons/${ICONS}" && ! -d "${HOME}/.icons/${ICONS}" && ! -d "${HOME}/.local/share/icons/${ICONS}" ]]; then
+		ICONS="Green-Icons"
+	fi
+
+	CURSOR=$(file_get "${THEME_CONFIG}" cursor)
+	CURSOR=${CURSOR:-Rage-Purple-Cursor}
+	if [[ ! -d "/usr/share/icons/${CURSOR}" && ! -d "${HOME}/.icons/${CURSOR}" && ! -d "${HOME}/.local/share/icons/${CURSOR}" ]]; then
+		CURSOR="Rage-Purple-Cursor"
+	fi
+
+	RGB_KEYBOARD=$(file_get "${THEME_CONFIG}" RGB-keyboard)
+	RGB_KEYBOARD=${RGB_KEYBOARD:-}
+
+	PICOM=$(file_get "${THEME_CONFIG}" picom)
+	PICOM=${PICOM:-default.conf}
+
+	KEYBINDING=$(file_get "${THEME_CONFIG}" keybinding)
+	KEYBINDING=${KEYBINDING:-sxhkdrc}
+
+	BSP_BORDERLESS_WIDTH=$(file_get "${THEME_CONFIG}" bsp-border-width)
+	BSP_BORDERLESS_WIDTH=${BSP_BORDERLESS_WIDTH:-2}
+
+	BSP_WINDOW_GAP=$(file_get "${THEME_CONFIG}" bsp-window-gap)
+	BSP_WINDOW_GAP=${BSP_WINDOW_GAP:-10}
+
+	BSP_SPLIT_RATIO=$(file_get "${THEME_CONFIG}" bsp-split-ratio)
+	BSP_SPLIT_RATIO=${BSP_SPLIT_RATIO:-0.50}
+
+	BSP_BORDERLESS_MONOCLE=$(file_get "${THEME_CONFIG}" bsp-borderless-monocle)
+	BSP_BORDERLESS_MONOCLE=${BSP_BORDERLESS_MONOCLE:-true}
+
+	BSP_GAPLESS_MONOCLE=$(file_get "${THEME_CONFIG}" bsp-gapless-monocle)
+	BSP_GAPLESS_MONOCLE=${BSP_GAPLESS_MONOCLE:-true}
+
+	BSP_PADDINGLESS_MONOCLE=$(file_get "${THEME_CONFIG}" bsp-paddingless-monocle)
+	BSP_PADDINGLESS_MONOCLE=${BSP_PADDINGLESS_MONOCLE:-true}
+
+	BSP_SINGLE_MONOCLE=$(file_get "${THEME_CONFIG}" bsp-single-monocle)
+	BSP_SINGLE_MONOCLE=${BSP_SINGLE_MONOCLE:-false}
+
+	BSP_FOCUS_FOLLOWS_POINTER=$(file_get "${THEME_CONFIG}" bsp-focus-follows-pointer)
+	BSP_FOCUS_FOLLOWS_POINTER=${BSP_FOCUS_FOLLOWS_POINTER:-true}
+
+	BSP_PRESEL_FEEDBACK=$(file_get "${THEME_CONFIG}" bsp-presel-feedback)
+	BSP_PRESEL_FEEDBACK=${BSP_PRESEL_FEEDBACK:-true}
+}
+
+# Notify the user about applying the theme #
+NOTIFY_APPLYING_THEME() {
+	notify "[*] Applying ${THEME_NAME} Theme!" "${NOTIFY_ICON}"
+}
+
+# --- writing the new values to exodia.conf and updating the config --- #
+
+# Updating Background #
+UPDATING_BACKGROUND() {
+	notify "[+] Updating Background"
+	set_conf background "${BACKGROUND}"
+}
+
+# Updating Color Schemes #
+UPDATING_COLOR_SCHEMES() {
+	notify "[+] Updating Color Schemes"
+	set_conf color-scheme "${THEME_NAME}"
+}
+
+# set gtk theme, icons and cursor #
+SET_GTK_THEME() {
+	notify "[+] Setting gtk theme, icons and cursor"
+	set_conf theme "${THEME}"
+	set_conf icons "${ICONS}"
+	set_conf cursor "${CURSOR}"
+
+	# Update this session's xsettingsd config (if present) #
+	set_xsettings_key "${BSPWM_DIR}/xsettingsd" "Net/ThemeName" "\"${THEME}\""
+	set_xsettings_key "${BSPWM_DIR}/xsettingsd" "Net/IconThemeName" "\"${ICONS}\""
+	set_xsettings_key "${BSPWM_DIR}/xsettingsd" "Gtk/CursorThemeName" "\"${CURSOR}\""
+
+	# Reload only the xsettingsd instance belonging to this X display #
+	for _xpid in $(pgrep -f "xsettingsd -c ${BSPWM_DIR}/xsettingsd" 2>/dev/null); do
+		_xdpy=$(tr '\0' '\n' < "/proc/${_xpid}/environ" 2>/dev/null | sed -n 's/^DISPLAY=//p' | head -n1)
+		if [[ "${_xdpy}" == "${DISPLAY:-:0}" ]]; then
+			kill -HUP "${_xpid}" 2>/dev/null || true
+		fi
+	done
+
+	# Update default X cursor theme #
+	mkdir -p "${HOME}/.icons/default" 2>/dev/null || true
+	local index_theme="${HOME}/.icons/default/index.theme"
+	[[ -f "${index_theme}" ]] || printf '[Icon Theme]\nName=Default\n' > "${index_theme}"
+	backup_file "${index_theme}"
+	if grep -qE '^[[:space:]]*Inherits[[:space:]]*=' "${index_theme}"; then
+		sed -i -E "s|^[[:space:]]*Inherits[[:space:]]*=.*|Inherits=${CURSOR}|" "${index_theme}"
+	else
+		printf 'Inherits=%s\n' "${CURSOR}" >> "${index_theme}"
+	fi
+
+	# Update GTK2/GTK3/GTK4 config files safely (backed up once, entries appended if missing) #
+	set_gtkrc_key "${HOME}/.gtkrc-2.0" "gtk-theme-name" "${THEME}"
+	set_gtkrc_key "${HOME}/.gtkrc-2.0" "gtk-icon-theme-name" "${ICONS}"
+	set_gtkrc_key "${HOME}/.gtkrc-2.0" "gtk-cursor-theme-name" "${CURSOR}"
+
+	set_ini_key "${CONFIG_DIR}/gtk-3.0/settings.ini" "gtk-theme-name" "${THEME}"
+	set_ini_key "${CONFIG_DIR}/gtk-3.0/settings.ini" "gtk-icon-theme-name" "${ICONS}"
+	set_ini_key "${CONFIG_DIR}/gtk-3.0/settings.ini" "gtk-cursor-theme-name" "${CURSOR}"
+
+	set_ini_key "${CONFIG_DIR}/gtk-4.0/settings.ini" "gtk-theme-name" "${THEME}"
+	set_ini_key "${CONFIG_DIR}/gtk-4.0/settings.ini" "gtk-icon-theme-name" "${ICONS}"
+	set_ini_key "${CONFIG_DIR}/gtk-4.0/settings.ini" "gtk-cursor-theme-name" "${CURSOR}"
+}
+
+# Update bspwm settings #
+UPDATE_BSPWM_SETTINGS() {
+	notify "[+] Updating bspwm settings"
+	set_conf bsp-border-width "${BSP_BORDERLESS_WIDTH}"
+	set_conf bsp-window-gap "${BSP_WINDOW_GAP}"
+	set_conf bsp-split-ratio "${BSP_SPLIT_RATIO}"
+	set_conf bsp-borderless-monocle "${BSP_BORDERLESS_MONOCLE}"
+	set_conf bsp-gapless-monocle "${BSP_GAPLESS_MONOCLE}"
+	set_conf bsp-paddingless-monocle "${BSP_PADDINGLESS_MONOCLE}"
+	set_conf bsp-single-monocle "${BSP_SINGLE_MONOCLE}"
+	set_conf bsp-focus-follows-pointer "${BSP_FOCUS_FOLLOWS_POINTER}"
+	set_conf bsp-presel-feedback "${BSP_PRESEL_FEEDBACK}"
+}
+
+# Setting polybar theme #
+SETTING_POLYBAR_THEME() {
+	notify "[+] Setting polybar theme"
+	# Polybar is restarted for this display by bspwmrc on reload #
+	set_conf polybar "${THEME_NAME}"
+}
+
+# Update kitty + starship colors from the active theme palette #
+SETTING_TERMINAL_THEME() {
+	notify "[+] Updating terminal theme"
+	if [[ -x "${BSPWM_DIR}/bin/bspterm-theme" ]]; then
+		"${BSPWM_DIR}/bin/bspterm-theme" "${THEME_NAME}" >/dev/null 2>&1 || true
+	fi
+}
+
+# ----- Apply RGB Colors For Keyboard (optional hardware, guarded) ----- #
+APPLY_KEYBOARD_RGB() {
+	notify "[+] Changing RGB colors For the Keyboard"
+	set_conf RGB-keyboard "${RGB_KEYBOARD}"
+}
+
+# ----- Updating keybinding ----- #
+UPDATING_KEYBINDING() {
+	notify "[+] Updating keybinding"
+	set_conf keybinding "${KEYBINDING}"
+}
+
+# ----- Updating picom config ----- #
+UPDATING_PICOM() {
+	notify "[+] Updating picom config"
+	set_conf picom "${PICOM}"
+}
+
+# ----- Refresh lockscreen background (i3lock wrapper) ----- #
+SET_BACKGROUND_BETTERLOCKSCREEN() {
+	local status
+	status=$(file_get "${EXODIA_CONFIG_FILE}" change-betterlockscreen)
+	if [[ "${status}" == "true" ]]; then
+		notify "[+] Updating lockscreen Background"
+		if command -v exodia-lock >/dev/null 2>&1; then
+			exodia-lock --update >/dev/null 2>&1 || true
+		fi
+	fi
+}
+
+# ----- reload config ----- #
+RELOAD_CONFIG() {
+	notify "[+] Reload The Configurations"
+	if command -v bspc >/dev/null 2>&1; then
+		bspc wm -r >/dev/null 2>&1 || true
+	fi
+}
+
+# Notify the user about successfully applying the theme #
+NOTIFY_APPLIED_THEME() {
+	notify " ${THEME_NAME} Theme Applied Successfully [✔]" "${PREVIEW_IMG}"
+}
+
+# Call Functions #
+MAIN() {
+	GET_THEME_CONFIG
+	NOTIFY_APPLYING_THEME
+	UPDATING_BACKGROUND
+	UPDATING_COLOR_SCHEMES
+	SET_GTK_THEME
+	UPDATE_BSPWM_SETTINGS
+	SETTING_POLYBAR_THEME
+	SETTING_TERMINAL_THEME
+	APPLY_KEYBOARD_RGB
+	UPDATING_KEYBINDING
+	UPDATING_PICOM
+	SET_BACKGROUND_BETTERLOCKSCREEN
+	RELOAD_CONFIG
+	NOTIFY_APPLIED_THEME
+}
+
+# Execute Functions #
+MAIN

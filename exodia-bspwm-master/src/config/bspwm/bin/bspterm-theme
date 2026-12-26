@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+# Exodia BSPWM terminal theme generator
+#
+# Reads the active Exodia theme's colorScheme and writes:
+#   ~/.config/kitty/exodia-theme.conf  (included by kitty.conf)
+#   ~/.config/starship.toml            (from terminal/starship.toml.template)
+#
+# The 22 Exodia themes stay the single source of truth for terminal colors.
+# Existing palette files (alacritty/colors.toml, Xresources, GTK) are untouched.
+
+import colorsys
+import os
+import pwd
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HOME = Path(os.environ.get("HOME") or str(Path.home()))
+BSPWM_DIR = Path(os.environ.get("EXODIA_BSPWM_DIR") or (HOME / ".config" / "bspwm"))
+THEMES_DIR = BSPWM_DIR / "themes"
+CONFIG_FILE = BSPWM_DIR / "exodia.conf"
+TEMPLATE = BSPWM_DIR / "terminal" / "starship.toml.template"
+CONFIG_DIR = HOME / ".config"
+KITTY_OUT = CONFIG_DIR / "kitty" / "exodia-theme.conf"
+STARSHIP_OUT = CONFIG_DIR / "starship.toml"
+REQUIRED = ["background", "foreground"] + [f"color{i}" for i in range(16)]
+
+# Minimum WCAG contrast ratio for prompt text on a powerline segment.
+MIN_PROMPT_CONTRAST = 3.3
+
+
+def active_theme() -> str:
+    if len(sys.argv) > 1 and sys.argv[1].strip():
+        return sys.argv[1].strip()
+    try:
+        text = CONFIG_FILE.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "Exodia"
+    for key in ("exodiaTheme", "color-scheme"):
+        match = re.search(rf"^\s*{key}\s*=\s*(.*?)\s*$", text, re.MULTILINE)
+        if match and match.group(1).strip():
+            return match.group(1).strip()
+    return "Exodia"
+
+
+def parse_scheme(path: Path) -> dict[str, str]:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise SystemExit(f"bspterm-theme: cannot read {path}: {exc}") from exc
+    # Ignore commented-out alternative palettes (/* ... */) and ! comments.
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    colors: dict[str, str] = {}
+    for raw in text.splitlines():
+        line = raw.split("!", 1)[0].strip()
+        if not line:
+            continue
+        match = re.match(
+            r"^\*?\.?([A-Za-z][A-Za-z0-9_]*)\s*:\s*(#[0-9A-Fa-f]{6})\b", line
+        )
+        if match:
+            colors[match.group(1).lower()] = match.group(2).lower()
+    missing = [key for key in REQUIRED if key not in colors]
+    if missing:
+        raise SystemExit(
+            f"bspterm-theme: {path} is missing colors: {', '.join(missing)}"
+        )
+    return colors
+
+
+def hex_to_rgb(color: str) -> tuple[float, float, float]:
+    value = color.lstrip("#")
+    return tuple(int(value[i : i + 2], 16) / 255.0 for i in (0, 2, 4))
+
+
+def rgb_to_hex(red: float, green: float, blue: float) -> str:
+    return "#%02x%02x%02x" % (
+        round(max(0.0, min(1.0, red)) * 255),
+        round(max(0.0, min(1.0, green)) * 255),
+        round(max(0.0, min(1.0, blue)) * 255),
+    )
+
+
+def hex_to_hls(color: str) -> tuple[float, float, float]:
+    red, green, blue = hex_to_rgb(color)
+    hue, lightness, saturation = colorsys.rgb_to_hls(red, green, blue)
+    return (hue * 360.0) % 360.0, saturation, lightness
+
+
+def hls_to_hex(hue: float, saturation: float, lightness: float) -> str:
+    red, green, blue = colorsys.hls_to_rgb(
+        (hue % 360.0) / 360.0,
+        max(0.0, min(1.0, lightness)),
+        max(0.0, min(1.0, saturation)),
+    )
+    return rgb_to_hex(red, green, blue)
+
+
+def mix_hex(first: str, second: str, amount: float) -> str:
+    red_a, green_a, blue_a = hex_to_rgb(first)
+    red_b, green_b, blue_b = hex_to_rgb(second)
+    return rgb_to_hex(
+        red_a * (1.0 - amount) + red_b * amount,
+        green_a * (1.0 - amount) + green_b * amount,
+        blue_a * (1.0 - amount) + blue_b * amount,
+    )
+
+
+def luminance(color: str) -> float:
+    value = color.lstrip("#")
+    channels = [int(value[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
+    channels = [
+        c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+        for c in channels
+    ]
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def contrast(first: str, second: str) -> float:
+    a, b = luminance(first), luminance(second)
+    high, low = max(a, b), min(a, b)
+    return (high + 0.05) / (low + 0.05)
+
+
+def ensure_contrast(foreground: str, background: str) -> str:
+    """Lighten a prompt foreground until it stays readable on its segment."""
+    if contrast(foreground, background) >= MIN_PROMPT_CONTRAST:
+        return foreground
+    hue, saturation, lightness = hex_to_hls(foreground)
+    for step in range(1, 101):
+        candidate = hls_to_hex(
+            hue, saturation, lightness + (1.0 - lightness) * step / 100.0
+        )
+        if contrast(candidate, background) >= MIN_PROMPT_CONTRAST:
+            return candidate
+    return "#ffffff" if luminance(background) < 0.5 else "#000000"
+
+
+def best_text(accent: str, colors: dict[str, str]) -> str:
+    base, fg = colors["background"], colors["foreground"]
+    if contrast(accent, base) >= contrast(accent, fg):
+        return base
+    return fg
+
+
+def prompt_roles(colors: dict[str, str]) -> dict[str, str]:
+    """Build the shell.png powerline role palette from the theme accent.
+
+    Offsets/lightness are calibrated so the Exodia violet scheme produces the
+    reference colors (dark violet distro, night-blue path, green git branch,
+    dark mauve clock pill) while every other Exodia theme keeps its own hue.
+    """
+    accent = colors["color4"]
+    hue, _, _ = hex_to_hls(accent)
+
+    distro_bg = hls_to_hex(hue - 3.5, 0.41, 0.38)
+    distro_fg = ensure_contrast(hls_to_hex(hue + 18.3, 0.89, 0.72), distro_bg)
+    path_bg = hls_to_hex(hue - 31.2, 0.44, 0.35)
+    path_fg = ensure_contrast(hls_to_hex(hue - 16.5, 0.40, 0.82), path_bg)
+    git_bg = hls_to_hex(146.1, 0.16, 0.29)
+    git_fg = ensure_contrast(hls_to_hex(hue, 0.13, 0.87), git_bg)
+    git_icon = hls_to_hex(97.4, 0.62, 0.70)
+    time_bg = hls_to_hex(hue - 14.1, 0.25, 0.17)
+    time_fg = ensure_contrast(hls_to_hex(hue + 9.7, 0.79, 0.70), time_bg)
+    char_fg = mix_hex(colors["foreground"], colors["background"], 0.08)
+
+    return {
+        "distro_bg": distro_bg,
+        "distro_fg": distro_fg,
+        "path_bg": path_bg,
+        "path_fg": path_fg,
+        "git_bg": git_bg,
+        "git_fg": git_fg,
+        "git_icon": git_icon,
+        "time_bg": time_bg,
+        "time_fg": time_fg,
+        "time_icon": time_fg,
+        "char_fg": char_fg,
+    }
+
+
+def atomic_write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def reload_running_kitty() -> None:
+    """Recolor already-open kitty windows that use this kitty.conf socket."""
+    try:
+        real_home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+    except (KeyError, OSError):
+        real_home = None
+    # Tests using a temporary HOME must never touch the live desktop terminals.
+    if os.environ.get("EXODIA_TERMINAL_RELOAD") != "1" and (
+        real_home is None or HOME.resolve() != real_home
+    ):
+        return
+
+    runtime = Path(
+        os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    )
+    if not runtime.is_dir():
+        return
+    kitten = None
+    if real_home is not None:
+        candidate = real_home / ".local" / "bin" / "kitten"
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            kitten = str(candidate)
+    if kitten is None:
+        kitten = shutil.which("kitten")
+    if kitten is None:
+        return
+
+    for socket in sorted(runtime.glob("exodia-kitty-*")):
+        try:
+            mode = socket.stat().st_mode
+        except OSError:
+            continue
+        if not stat.S_ISSOCK(mode):
+            continue
+        try:
+            subprocess.run(
+                [
+                    kitten,
+                    "@",
+                    "--to",
+                    f"unix:{socket}",
+                    "set-colors",
+                    "--all",
+                    "--configured",
+                    str(KITTY_OUT),
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+
+
+def main() -> int:
+    theme = active_theme()
+    scheme_path = THEMES_DIR / theme / "colorScheme"
+    if not scheme_path.is_file():
+        print(f"bspterm-theme: unknown theme '{theme}' ({scheme_path})", file=sys.stderr)
+        return 1
+    colors = parse_scheme(scheme_path)
+    try:
+        template = TEMPLATE.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"bspterm-theme: cannot read template {TEMPLATE}: {exc}", file=sys.stderr)
+        return 1
+
+    roles = prompt_roles(colors)
+    cursor = colors.get("cursorcolor", colors["foreground"])
+    base, fg = colors["background"], colors["foreground"]
+
+    palette = {
+        "theme": theme,
+        "base": base,
+        "base_fg": fg,
+        **roles,
+        "accent": roles["path_bg"],
+        "error": colors["color1"],
+        "cursor": cursor,
+        "cursor_text": best_text(cursor, colors),
+        "selection_bg": colors["color13"],
+        "selection_fg": best_text(colors["color13"], colors),
+        "url": roles["path_bg"],
+        "border_active": roles["distro_bg"],
+        "border_inactive": colors["color8"],
+        "bell": colors["color1"],
+        "tab_inactive_fg": colors["color8"],
+        "tab_inactive_bg": base,
+    }
+    for index in range(16):
+        palette[f"color{index}"] = colors[f"color{index}"]
+
+    starship = template
+    for key, value in palette.items():
+        starship = starship.replace("{{" + key + "}}", value)
+
+    kitty_lines = [
+        "# Generated by Exodia bin/bspterm-theme - do not edit by hand.",
+        f"# Active theme: {theme}",
+        f"background {palette['base']}",
+        f"foreground {palette['base_fg']}",
+        f"cursor {palette['cursor']}",
+        f"cursor_text_color {palette['cursor_text']}",
+        f"selection_background {palette['selection_bg']}",
+        f"selection_foreground {palette['selection_fg']}",
+        f"url_color {palette['url']}",
+        f"active_border_color {palette['border_active']}",
+        f"inactive_border_color {palette['border_inactive']}",
+        f"bell_border_color {palette['bell']}",
+        f"tab_bar_background {palette['base']}",
+        f"active_tab_background {palette['path_bg']}",
+        f"active_tab_foreground {palette['path_fg']}",
+        "inactive_tab_background " + palette["tab_inactive_bg"],
+        "inactive_tab_foreground " + palette["tab_inactive_fg"],
+        "",
+        "# ANSI palette (0-15)",
+    ]
+    for index in range(16):
+        kitty_lines.append(f"color{index} {palette[f'color{index}']}")
+    kitty_content = "\n".join(kitty_lines) + "\n"
+
+    # Write only after both outputs have been generated successfully.
+    atomic_write(KITTY_OUT, kitty_content)
+    atomic_write(STARSHIP_OUT, starship)
+    reload_running_kitty()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

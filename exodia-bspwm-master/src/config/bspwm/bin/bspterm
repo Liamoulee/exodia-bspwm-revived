@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+# Launch the Exodia terminal: kitty + fish + starship.
+# Alacritty remains as a fallback if kitty or its config is unavailable.
+
+BSPWM_DIR="$HOME/.config/bspwm"
+KITTY_CONFIG="$HOME/.config/kitty/kitty.conf"
+KITTY_THEME="$HOME/.config/kitty/exodia-theme.conf"
+CONFIG="$BSPWM_DIR/alacritty/alacritty.toml"
+
+# Always hand kitty the cursor/GTK theme of the currently active Exodia theme.
+# A terminal launched from a process that still carries the previous session
+# environment would otherwise keep the old mouse cursor theme.
+CURRENT_THEME=$(sed -n 's/^[[:space:]]*exodiaTheme[[:space:]]*=[[:space:]]*//p' "$BSPWM_DIR/exodia.conf" 2>/dev/null | head -n1 | sed 's/[[:space:]]*$//')
+CURRENT_THEME=${CURRENT_THEME:-Exodia}
+THEME_CONF="$BSPWM_DIR/themes/$CURRENT_THEME/theme.conf"
+CURSOR_THEME=$(sed -n 's/^[[:space:]]*cursor[[:space:]]*=[[:space:]]*//p' "$THEME_CONF" 2>/dev/null | head -n1 | sed 's/[[:space:]]*$//')
+CURSOR_THEME=${CURSOR_THEME:-Rage-Purple-Cursor}
+if [[ -d "/usr/share/icons/${CURSOR_THEME}" || -d "${HOME}/.icons/${CURSOR_THEME}" || -d "${HOME}/.local/share/icons/${CURSOR_THEME}" ]]; then
+	export XCURSOR_THEME="${CURSOR_THEME}"
+	export XCURSOR_SIZE=24
+fi
+GTK_THEME_NAME=$(sed -n 's/^[[:space:]]*theme[[:space:]]*=[[:space:]]*//p' "$THEME_CONF" 2>/dev/null | head -n1 | sed 's/[[:space:]]*$//')
+if [[ -n "$GTK_THEME_NAME" && ( -d "/usr/share/themes/${GTK_THEME_NAME}" || -d "${HOME}/.themes/${GTK_THEME_NAME}" ) ]]; then
+	export GTK_THEME="${GTK_THEME_NAME}"
+fi
+
+if command -v kitty >/dev/null 2>&1 && [[ -r "$KITTY_CONFIG" ]]; then
+	# Make sure colors exist even if bspwmrc/apply-theme has not run yet.
+	if [[ ! -r "$KITTY_THEME" && -x "$BSPWM_DIR/bin/bspterm-theme" ]]; then
+		"$BSPWM_DIR/bin/bspterm-theme" >/dev/null 2>&1 || true
+	fi
+
+	case "${1:-}" in
+		-float)
+			kitty --config "$KITTY_CONFIG" --class kitty-float --name kitty-float
+			;;
+		-fullscreen)
+			kitty --config "$KITTY_CONFIG" --class Fullscreen --name Fullscreen \
+				--start-as=fullscreen \
+				-o window_padding_width=30 -o background_opacity=0.95 -o font_size=13
+			;;
+		*)
+			kitty --config "$KITTY_CONFIG" --class kitty --name kitty
+			;;
+	esac
+	exit $?
+fi
+
+if [ "$1" == "-float" ];
+
+	then
+
+		alacritty --class 'alacritty-float,alacritty-float' --config-file "$CONFIG"
+
+elif [ "$1" == "-fullscreen" ];
+
+	then
+
+		alacritty --class 'Fullscreen,Fullscreen' --config-file "$CONFIG" -o 'window.startup_mode="Fullscreen"' -o window.padding.x=30 -o window.padding.y=30 -o window.opacity=0.95 -o font.size=13
+
+else
+
+	alacritty --config-file "$CONFIG"
+
+fi

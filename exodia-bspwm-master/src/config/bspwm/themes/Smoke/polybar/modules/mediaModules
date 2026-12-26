@@ -1,0 +1,112 @@
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+;; _-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_
+
+[module/volume]
+type = internal/pulseaudio
+sink = alsa_output.pci-0000_12_00.3.analog-stereo
+use-ui-max = false
+interval = 5
+
+format-volume = <ramp-volume><label-volume>
+
+format-muted = <label-muted>
+format-muted-prefix = " 婢"
+format-muted-prefix-font = 3
+format-muted-prefix-foreground = #3DDC4F
+format-muted-prefix-background = #00
+
+label-volume = %percentage%%
+label-volume-foreground = #3DDC4F
+label-volume-background = #00
+
+label-muted = " Mute"
+label-muted-foreground = #ff0000
+label-muted-background = #00
+
+ramp-volume-0 = " 奄 "
+ramp-volume-1 = " 奄 "
+ramp-volume-2 = " 奄 "
+ramp-volume-3 = " 奔 "
+ramp-volume-4 = " 奔 "
+ramp-volume-5 = " 奔 "
+ramp-volume-6 = " 墳 "
+ramp-volume-7 = " 墳 "
+ramp-volume-8 = " 墳 "
+ramp-volume-9 = " 墳 "
+ramp-volume-font = 3
+ramp-volume-foreground = #3DDC4F
+ramp-volume-background = #00
+
+ramp-headphones-0 = 
+ramp-headphones-1 = 
+
+click-right = pavucontrol
+;; _-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_
+
+[module/mpd]
+type = custom/script
+exec = ~/.config/bspwm/bin/media 'render' '--mode' 'controls' '--controls-prefix' ' %{T2}%{T-} ' '--prev-glyph' '玲' '--play-glyph' '' '--pause-glyph' '' '--next-glyph' '怜' '--prev-font' '2' '--toggle-font' '2' '--next-font' '2' '--prev-color' '#3DDC4F' '--play-color' '#3DDC4F' '--pause-color' '#3DDC4F' '--next-color' '#3DDC4F'
+tail = true
+format = <label>
+label = %output%
+format-foreground = #3DDC4F
+click-left = ~/.config/bspwm/bin/media toggle
+click-right = ~/.config/bspwm/bin/media next
+scroll-up = ~/.config/bspwm/bin/media prev
+scroll-down = ~/.config/bspwm/bin/media next
+[module/song]
+type = custom/script
+exec = ~/.config/bspwm/bin/media 'render' '--mode' 'scroll' '--width' '22' '--prefix' '[ ' '--suffix' ' ]'
+tail = true
+format = <label>
+label = %output%
+format-foreground = #97dae7
+click-left = ~/.config/bspwm/bin/media toggle
+click-right = ~/.config/bspwm/bin/media next
+scroll-up = ~/.config/bspwm/bin/media prev
+scroll-down = ~/.config/bspwm/bin/media next
+[module/song-icon]
+
+type = custom/text
+
+content = ""
+content-font = 5
+content-foreground = #67C976
+content-padding = 0
+click-left = music --albumArtCover
+
+;; _-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_
+
+[module/info-cava]
+type = custom/script
+exec =  ~/.config/bspwm/themes/Smoke/polybar/scripts/cava -c average -f 60
+
+format = <label>
+label = %output%
+format-foreground = #3DDC4F
+format-background = #00
+tail = true
+
+;; _-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_
+
+[module/mic-control]
+
+type = custom/script
+exec = ~/.config/bspwm/themes/Smoke/polybar/scripts/mic-control
+tail = true
+label = %output%
+
+click-right = pavucontrol
+click-left  = ~/.config/bspwm/themes/Smoke/polybar/scripts/mic-control --mute
+scroll-up   = ~/.config/bspwm/themes/Smoke/polybar/scripts/mic-control --up
+scroll-down = ~/.config/bspwm/themes/Smoke/polybar/scripts/mic-control --down
+
+;; _-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_

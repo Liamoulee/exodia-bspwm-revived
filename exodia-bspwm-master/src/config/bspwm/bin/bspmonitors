@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+
+#####################################
+#                                   #
+#  @author      : 00xWolf           #
+#    GitHub    : @mmsaeed509       #
+#    Developer : Mahmoud Mohamed   #
+#  﫥  Copyright : Exodia OS         #
+#                                   #
+#####################################
+
+## ------------ COLORS ------------ ##
+RESET_COLOR='\033[0m'
+BGreen='\033[1;32m'
+BYellow='\033[1;33m'
+BPurple='\033[1;35m'
+BBlue='\033[1;34m'
+BCyan='\033[1;36m'
+
+command -v xrandr >/dev/null 2>&1 || exit 0
+
+# Parse connected outputs #
+XRANDR=$(xrandr --query 2>/dev/null) || exit 0
+mapfile -t MONITORS < <(awk '/ connected/{print $1}' <<<"${XRANDR}")
+
+if (( ${#MONITORS[@]} == 0 )); then
+	echo -e "${BPurple}[!] No connected monitors found.${RESET_COLOR}"
+	exit 0
+fi
+
+# Arrange monitors: primary first at 0x0, every other monitor to the right of the previous #
+PRIMARY="${MONITORS[0]}"
+xrandr --output "${PRIMARY}" --primary --auto >/dev/null 2>&1 || true
+PREV="${PRIMARY}"
+
+for (( i = 1; i < ${#MONITORS[@]}; i++ )); do
+	MON="${MONITORS[$i]}"
+	if ! xrandr --output "${MON}" --auto --right-of "${PREV}" >/dev/null 2>&1; then
+		xrandr --output "${MON}" --auto >/dev/null 2>&1 || true
+	fi
+	PREV="${MON}"
+done
+
+# Print connected monitors and their current modes #
+echo -e "${BCyan}\n[*] Connected Monitors and Their Resolutions and Refresh Rate:- \n${RESET_COLOR}"
+for monitor in "${MONITORS[@]}"; do
+	MODE=$(awk -v mon="${monitor}" '
+		$1 == mon && $2 == "connected" { found = 1; next }
+		found && $1 ~ /^[0-9]+x[0-9]+/ { print $1, $2; exit }
+	' <<<"${XRANDR}")
+	echo -e "${BPurple}   [+] ${BYellow}${monitor}${BPurple}: ${BBlue}${MODE:-unknown}${RESET_COLOR}"
+done
+echo -e "\n${BGreen}[✔] D O N E \n${RESET_COLOR}"
